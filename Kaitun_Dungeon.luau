@@ -1,15 +1,3 @@
---[[ ===========================================================================
-  KAITUN DUNGEON — Blox Fruits (Sea 3, Simulation Hub) — bản UI (không dùng config)
-  Chạy cùng 1 script trên TẤT CẢ các acc. Mỗi acc có UI + file save riêng
-  (TopiHub/<tên acc>-KaitunDungeon.json), chỉnh trong tab Home / Setting.
-    - Owner (chọn ở dropdown Owner) : đợi đủ acc join, bay tới pad trống, chọn độ khó, Start
-    - Acc khác                      : đợi owner đứng lên pad rồi bay tới pad đó
-  Code tween / attack là bản tách nguyên văn từ core.lua; UI + save dùng đúng
-  thư viện UI, API UI và cách SaveSettings của core.
-=========================================================================== ]]
-
--- ====================== CHẠY LẠI = THAY THẾ LẦN CŨ ======================
--- Chạy script lần 2 sẽ dừng toàn bộ lần cũ (luồng, connection, tween, noclip) rồi chạy bản mới.
 local KDRT
 do
 	local g = getgenv()
