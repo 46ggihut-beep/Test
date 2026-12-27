@@ -7774,6 +7774,10 @@ local function m(E, l, Q)
 		return false
 	end
 	local pos = Q and E.Position or E.PrimaryPart and E.PrimaryPart.Position
+	if not pos and not Q and E.Name == "SeaBeast1" then
+		local part = SeaBeastRoot(E)
+		pos = part and part.Position
+	end
 	if not pos then
 		return false
 	end
@@ -9913,6 +9917,10 @@ end
 getgenv().StackFarm = true
 getgenv().YPosFruit = 10
 function CheckCDSkillTransformation(V, H)
+	-- chua cai "Select Skills" cho loai vu khi nay: cho phep moi skill (truoc day bi loi nil)
+	if type(H) ~= "table" then
+		H = { Z = true, X = true, C = true, V = true, F = true }
+	end
 	local B, C, J = next, game:GetService("Players").LocalPlayer.PlayerGui.Main.Skills[V.Name]:GetChildren()
 	for F, F in B, C, J do
 		if F:IsA("Frame") then
@@ -17759,18 +17767,13 @@ function TeleportSeaEvents(V)
 		toTarget(V.Engine.CFrame * CFrame.new(0, y, 0))
 		return
 	end
-	if V.Name == "SeaBeast1" and (V:FindFirstChild("HumanoidRootPart")) then
-		if
-			(Vector3.new(0, V:FindFirstChild("HumanoidRootPart").Position.Y, 0) - Vector3.new(0, -60, 0)).Magnitude
-			<= 175
-		then
-			if fruitY then
-				toTarget(V.HumanoidRootPart.CFrame * CFrame.new(0, 200 + PosDodgeskill, 0), true)
-			else
-				toTarget(V.HumanoidRootPart.CFrame * CFrame.new(0, 200 + PosDodgeskill, 50), true)
-			end
+	local root = V.Name == "SeaBeast1" and SeaBeastRoot(V)
+	if root then
+		local pos = root.Position
+		if math.abs(pos.Y + 60) <= 175 then
+			toTarget(CFrame.new(pos) * CFrame.new(0, 200 + PosDodgeskill, fruitY and 0 or 50), true)
 		else
-			toTarget(CFrame.new(V.HumanoidRootPart.Position.X, 140, V.HumanoidRootPart.Position.Z), true)
+			toTarget(CFrame.new(pos.X, 140, pos.Z), true)
 		end
 	else
 		local y = V.Name
@@ -20752,8 +20755,9 @@ function manageTween(J, F, q, c, lvl)
 	params.IgnoreWater = true
 	params.RespectCanCollide = true -- bo qua hieu ung, vung khong va cham
 
-	local RAYS = 72 -- so tia quet (moi 5 do)
-	local RANGE = 250 -- tam quet
+	local RAYS = 144 -- so tia quet (moi 2.5 do)
+	local RANGE = 500 -- tam quet quanh thuyen (ban kinh)
+	local SCAN_MIN_Y, SCAN_MAX_Y, SCAN_STEP = 0, 100, 10 -- chieu cao quet (Y the gioi)
 	local CELL = 20 -- kich thuoc o ban do
 	local HORIZON = 400 -- ve duong truoc toi da
 	local MEMORY = 30 -- nho vat can bao lau (giay)
@@ -20884,8 +20888,8 @@ function manageTween(J, F, q, c, lvl)
 			local angle = math.rad((i - 1) * 360 / RAYS)
 			local dir = CFrame.Angles(0, angle, 0):VectorToWorldSpace(look)
 			local best, bestDistance = nil, RANGE
-			for _, height in ipairs({ 0, 12 }) do
-				local origin = J.Position + Vector3.new(0, height, 0)
+			for height = SCAN_MIN_Y, SCAN_MAX_Y, SCAN_STEP do
+				local origin = Vector3.new(J.Position.X, height, J.Position.Z)
 				local hit = cast(origin, dir)
 				if hit then
 					local flat = Vector3.new(hit.Position.X - origin.X, 0, hit.Position.Z - origin.Z)
@@ -21124,7 +21128,7 @@ function manageTween(J, F, q, c, lvl)
 					local angle = math.deg(math.atan2(-look:Cross(want).Y, look:Dot(want)))
 
 					if tick() < backUntil then
-						press(false, true, backSide > 0, backSide < 0)
+						press(false, true, backSide < 0, backSide > 0) -- lui: S+A quay mui sang trai, S+D sang phai
 						checkAt, checkPos = tick() + 3, J.Position
 					elseif front < danger and math.abs(angle) < 100 then
 						backSide = angle >= 0 and 1 or -1
@@ -21574,23 +21578,29 @@ function SeaBeastSubmerged(model)
 	end
 	return true
 end
+-- SeaBeast khong phai luc nao cung co HumanoidRootPart o ngay ben trong model
+function SeaBeastRoot(model)
+	local part = model:FindFirstChild("HumanoidRootPart")
+		or model.PrimaryPart
+		or model:FindFirstChild("HumanoidRootPart", true)
+	if part and part:IsA("BasePart") then
+		return part
+	end
+	local best, bestSize = nil, 0
+	for _, v in ipairs(model:GetDescendants()) do
+		if v:IsA("BasePart") and v.Size.Magnitude > bestSize then
+			best, bestSize = v, v.Size.Magnitude
+		end
+	end
+	return best
+end
 function SeaBeastQualified(C)
-	if C.Name ~= "SeaBeast1" or not C:FindFirstChild("HumanoidRootPart") or not C:FindFirstChild("HealthBBG") then
+	-- khong loc theo mau toi da nua, chi can dung ten, co HRP va o gan
+	if C.Name ~= "SeaBeast1" then
 		return false
 	end
-	local ok, res = pcall(function()
-		local txt = C.HealthBBG.Frame.TextLabel.Text
-		local P = txt:gsub("/%d+,%d+", "")
-		local maxText
-		if string.find(P, ",") then
-			maxText = txt:gsub("%d+,%d+/", "")
-		else
-			maxText = txt:gsub("%d+/", "")
-		end
-		local mx = tonumber((maxText:gsub(",", "")))
-		return mx and mx >= 90000 and t:DistanceFromCharacter(C.HumanoidRootPart.Position) < 2000
-	end)
-	return ok and res or false
+	local hrp = SeaBeastRoot(C)
+	return hrp ~= nil and t:DistanceFromCharacter(hrp.Position) < 2000
 end
 SeaBeastLeaveCache = { b = nil, t = 0, v = false }
 function SeaBeastShouldLeave(b)
@@ -21703,6 +21713,10 @@ function UseSkillGun()
 end
 function AutoUseSkillSeabeast(b)
 	b = SafeMultiSelect("Select Weapons Use Skill")
+	-- chua chon vu khi nao thi dung het
+	if not (b.Melee or b.Sword or b["Blox Fruit"] or b.Gun) then
+		b = { Melee = true, Sword = true, ["Blox Fruit"] = true, Gun = true }
+	end
 	local X, l, _, P, Y =
 		b.Melee and (NameWeapon("Melee", true)) or false,
 		b.Sword and (NameWeapon("Sword", true)) or false,
@@ -21819,7 +21833,9 @@ function AutoSeabeast()
 					ClickM1(b, true)
 				end
 			else
-				local X = b:FindFirstChild("HumanoidRootPart") or (b:FindFirstChild("Engine"))
+				local X = b.Name == "SeaBeast1" and SeaBeastRoot(b)
+					or b:FindFirstChild("HumanoidRootPart")
+					or b:FindFirstChild("Engine")
 				if X then
 					if b.Name == "SeaBeast1" then
 						getgenv().PathSeaBeast = b
@@ -22549,7 +22565,9 @@ function DestroyIDK()
 						ClickM1(s, true)
 					end
 				else
-					local g = s:FindFirstChild("HumanoidRootPart") or (s:FindFirstChild("Engine"))
+					local g = s.Name == "SeaBeast1" and SeaBeastRoot(s)
+					or s:FindFirstChild("HumanoidRootPart")
+					or s:FindFirstChild("Engine")
 					if s.Name == "SeaBeast1" then
 						getgenv().PathSeaBeast = s
 						getgenv().AimPos = CFrame.new(g.Position.X, 40, g.Position.Z)
@@ -25576,16 +25594,24 @@ RaceNormalSection.CreateToggle(
 )
 RaceV4Section = RaceMain.CreateSection("Race V4")
 RaceV4Section.CreateToggle({ Title = "No Frog", Desc = nil, Default = Settings["No Frog"] or false }, function(g)
-	if g then
-		local R = game.Lighting
-		R.FogEnd = 100000
-		for m, m in pairs(R:GetDescendants()) do
-			if m:IsA("Atmosphere") then
-				m:Destroy()
-			end
-		end
-	end
 	SaveSettings("No Frog", g)
+	if g then
+		task.spawn(function()
+			-- khong Destroy Atmosphere (module LightingEnvironment cua game con dung), chi chinh thong so
+			while Settings["No Frog"] do
+				local R = game:GetService("Lighting")
+				R.FogEnd = 100000
+				for _, m in ipairs(R:GetDescendants()) do
+					if m:IsA("Atmosphere") then
+						m.Density = 0
+						m.Haze = 0
+						m.Glare = 0
+					end
+				end
+				task.wait()
+			end
+		end)
+	end
 end)
 RaceV4Section.CreateToggle(
 	{ Title = "Teleport Acient Clock", Desc = nil, Default = Settings["Teleport Acient Clock"] or false },
