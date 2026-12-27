@@ -1,3 +1,98 @@
+-- Game update: ngoi thuyen thi camera bi dat vao BoatCameraFocus -> tra ve player
+do
+	local RunService = game:GetService("RunService")
+	local player = game:GetService("Players").LocalPlayer
+	local NAME = "TopiHubBoatCamera"
+	pcall(function()
+		RunService:UnbindFromRenderStep(NAME) -- tranh bind trung khi chay lai script
+	end)
+	RunService:BindToRenderStep(NAME, Enum.RenderPriority.Camera.Value - 1, function()
+		local camera = workspace.CurrentCamera
+		local subject = camera and camera.CameraSubject
+		if not subject or subject.Name ~= "BoatCameraFocus" then
+			return
+		end
+		local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			camera.CameraSubject = humanoid
+		end
+	end)
+end
+-- vua ngoi ghe lai thuyen thi dung tween player
+do
+	local player = game:GetService("Players").LocalPlayer
+	local function watch(character)
+		local humanoid = character:WaitForChild("Humanoid", 10)
+		if humanoid then
+			humanoid:GetPropertyChangedSignal("Sit"):Connect(function()
+				if not humanoid.Sit then
+					return
+				end
+				task.wait() -- cho ServerSeatWeld kip xuat hien
+				local seat = GetSeatPart(humanoid)
+				if not seat or seat.Name ~= "VehicleSeat" then
+					return
+				end
+				-- vua ngoi ghe lai: dung tween dang chay de khong bi keo khoi ghe
+				pcall(function()
+					TweenManager.CancelCurrent()
+				end)
+				local root = character:FindFirstChild("HumanoidRootPart")
+				local float = root and root:FindFirstChild("FloatForce")
+				if float then
+					float:Destroy()
+				end
+				getgenv().noclip = false
+			end)
+		end
+	end
+	if player.Character then
+		task.spawn(watch, player.Character)
+	end
+	player.CharacterAdded:Connect(watch)
+end
+-- Game update: ngoi thuyen thi Humanoid.Sit = true nhung SeatPart = nil
+-- -> tim ghe tren thuyen gan nhan vat nhat
+function GetSeatPart(hum)
+	if not hum then
+		return nil
+	end
+	if hum.SeatPart then
+		return hum.SeatPart
+	end
+	if not hum.Sit then
+		return nil
+	end
+	local root = hum.Parent and hum.Parent:FindFirstChild("HumanoidRootPart")
+	local boats = workspace:FindFirstChild("Boats")
+	if not root or not boats then
+		return nil
+	end
+	local best, bestDistance = nil, 8
+	local welded
+	local function check(seat)
+		if seat and seat:IsA("BasePart") then
+			-- game moi: ServerSeatWeld nam trong ghe, Part1 = HumanoidRootPart
+			local weld = seat:FindFirstChild("ServerSeatWeld")
+			if weld and weld.Part1 == root then
+				welded = seat
+			end
+			local distance = (seat.Position - root.Position).Magnitude
+			if distance < bestDistance then
+				best, bestDistance = seat, distance
+			end
+		end
+	end
+	for _, boat in ipairs(boats:GetChildren()) do
+		check(boat:FindFirstChild("VehicleSeat"))
+		for _, child in ipairs(boat:GetChildren()) do
+			if child.Name == "Cannon" or child.Name == "Harpoon" then
+				check(child:FindFirstChild("Seat"))
+			end
+		end
+	end
+	return welded or best
+end
 do
 	local g = getgenv()
 	if type(g.__BF_Shutdown) == "function" then
@@ -440,6 +535,9 @@ function SaveSettings(b, t, A)
 	elseif b ~= nil then
 		Settings[b] = t
 	end
+	if t == false or A == false then
+		getgenv().__BoatOffAt = tick()
+	end
 	if not isfolder(FolderName) then
 		makefolder(FolderName)
 	end
@@ -470,7 +568,6 @@ end
 Settings = ReadSetting()
 -- Mac dinh: chi gan khi chua co gia tri da luu
 for k, v in pairs({
-	["Use Boat Tween"] = true,
 	["Attack No Animation "] = true,
 	["Bring Mob Count"] = 10,
 	["Value Speed Tween Boat"] = 280,
@@ -5431,10 +5528,10 @@ do
 		end)
 		hum.Jump = true
 		local t0 = tick()
-		while hum.SeatPart and tick() - t0 < 1 do
+		while hum.Sit and tick() - t0 < 1 do
 			task.wait()
 		end
-		if hum.SeatPart then
+		if hum.Sit then
 			hum.Sit = false
 		end
 		if seat then
@@ -5448,11 +5545,6 @@ do
 
 	-- dung tween (ca boat tween), roi ghe thuyen neu dang ngoi
 	local function stopAndDismount(hum, hrp)
-		pcall(function()
-			if getgenv().BoatTween then
-				getgenv().BoatTween.Reset()
-			end
-		end)
 		TweenManager.CancelTweenOnly()
 		if leaveSeat(hum, hrp) then
 			task.wait(0.1)
@@ -5909,15 +6001,6 @@ local function B(Z, C, J, F, skipBoat)
 	end
 	J = math.max(tonumber(J) or 350, 1)
 	F = tonumber(F) or 2.5
-	if not skipBoat and Settings["Use Boat Tween"] and getgenv().BoatTween then
-		local okb, handled = pcall(getgenv().BoatTween.Hook, Z, C, J, F, B, G or ReadyToDodge)
-		if not okb and type(WarnOnce) == "function" then
-			WarnOnce("BoatTweenErr", "[BoatTween] " .. tostring(handled))
-		end
-		if okb and handled then
-			return
-		end
-	end
 	C = CFrame.new(C.Position) * (Z.CFrame - Z.CFrame.Position)
 	k.LastTP, k.LastCF = tick(), C
 	local dist = (C.Position - Z.Position).Magnitude
@@ -5958,330 +6041,6 @@ local function B(Z, C, J, F, skipBoat)
 	end
 	return tw
 end
-getgenv().BoatTween = (function()
-	local BOAT_NAME = "Dinghy"
-	local DEALER_KEY = "Boat Dealer"
-	local DISMOUNT_DIST = 350
-	local ARRIVE_DIST = 300
-	-- chi di thuyen khi dang gia: doan chay thuyen phai >= MIN_BOAT_LEG va nhanh hon bay thang it nhat BOAT_MARGIN_SEC giay
-	local MIN_BOAT_LEG = 600
-	local BUY_SEC = 5 -- uoc luong thoi gian mua thuyen + ngoi len
-	local SIT_SEC = 2 -- uoc luong thoi gian ngoi len thuyen co san
-	local BOAT_MARGIN_SEC = 2
-	local BOAT_TWEEN_Y = 100
-	local NOBOAT_SEC = 20
-	local lp = game:GetService("Players").LocalPlayer
-	local RS = game:GetService("ReplicatedStorage")
-	local VIM = game:GetService("VirtualInputManager")
-	local st = { busy = false, session = nil, riding = false, seaY = nil, cool = 0, drive = 0, sitUntil = 0, dealers = {}, scanAt = 0, noBoatUntil = 0, noBoatTarget = nil }
-	local M = {}
-	local lastWhy = 0
-	local function why(msg)
-		if tick() - lastWhy > 5 then
-			lastWhy = tick()
-			warn("[BoatTween] bo qua: " .. msg)
-		end
-	end
-	local function flat(a, b)
-		return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude
-	end
-	local function zoneOk(p)
-		return p.Y > -100 and p.Y < 1500 and p.X < 40000
-	end
-	-- Chi tinh workspace.NPCs["Boat Dealer"] (NPC chi ton tai khi dang stream gan player)
-	local function scanDealers()
-		if tick() < st.scanAt then
-			return st.dealers
-		end
-		st.scanAt = tick() + 0.5
-		local list = {}
-		local folder = workspace:FindFirstChild("NPCs")
-		if folder then
-			for _, n in ipairs(folder:GetChildren()) do
-				if n.Name == DEALER_KEY then
-					local ok, pos = pcall(function()
-						local r = n:FindFirstChild("HumanoidRootPart")
-						return r and r.Position or n:GetPivot().Position
-					end)
-					if ok and pos then
-						list[#list + 1] = pos
-					end
-				end
-			end
-		end
-		st.dealers = list
-		return list
-	end
-	-- Dealer gan nhat quanh pos (khong gioi han pham vi), khong co dealer nao dang stream thi nil
-	local function nearestDealer(pos)
-		local best, bd
-		for _, d in ipairs(scanDealers()) do
-			local m = (d - pos).Magnitude
-			if not bd or m < bd then
-				best, bd = d, m
-			end
-		end
-		return best, bd
-	end
-	local function myBoat(nearPos, maxDist)
-		local boats = workspace:FindFirstChild("Boats")
-		if not boats then
-			return
-		end
-		local best, bd
-		for _, b in ipairs(boats:GetChildren()) do
-			if b:IsA("Model") then
-				local o, h, seat = b:FindFirstChild("Owner"), b:FindFirstChild("Humanoid"), b:FindFirstChild("VehicleSeat")
-				if o and seat and tostring(o.Value) == lp.Name and (not h or h.Value > 0) then
-					local m = nearPos and (seat.Position - nearPos).Magnitude or 0
-					if (not maxDist or m <= maxDist) and (not bd or m < bd) then
-						best, bd = b, m
-					end
-				end
-			end
-		end
-		return best
-	end
-	local function nearAnyBoat(p)
-		local boats = workspace:FindFirstChild("Boats")
-		if boats then
-			for _, b in ipairs(boats:GetChildren()) do
-				local ok, pv = pcall(function()
-					return b:GetPivot().Position
-				end)
-				if ok and (pv - p).Magnitude < 150 then
-					return true
-				end
-			end
-		end
-		return false
-	end
-	local function cancelBoat()
-		local tb = getgenv().TweenBoat
-		if tb then
-			pcall(function()
-				tb:Cancel()
-			end)
-		end
-	end
-	local function clearSession()
-		st.session, st.riding, st.seaY = nil, false, nil
-	end
-	local function dismount(hum, hrp)
-		cancelBoat()
-		clearSession()
-		-- chan humanoid tu ngoi lai thuyen (bi giat lai / cham seat) trong luc roi xuong
-		pcall(function()
-			hum:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
-		end)
-		task.delay(4, function()
-			pcall(function()
-				hum:SetStateEnabled(Enum.HumanoidStateType.Seated, true)
-			end)
-		end)
-		pcall(function()
-			VIM:SendKeyEvent(true, "Space", false, game)
-			task.wait()
-			VIM:SendKeyEvent(false, "Space", false, game)
-		end)
-		hum.Jump = true
-		local t0 = tick()
-		while hum.SeatPart and tick() - t0 < 1 do
-			task.wait()
-		end
-		if hum.SeatPart then
-			hum.Sit = false
-		end
-		task.wait(0.1)
-		if hrp.Parent then
-			hrp.CFrame = hrp.CFrame * CFrame.new(0, 10, 0)
-		end
-		getgenv().noclip = false
-		pcall(function()
-			for _, p in ipairs(lp.Character:GetDescendants()) do
-				if p:IsA("BasePart") then
-					p.CanCollide = true
-				end
-			end
-		end)
-		TweenManager.CancelCurrent()
-	end
-	function M.OwnsSeat(hum)
-		local b = st.session
-		if not b or not hum or not b.Parent then
-			return false
-		end
-		local seat = hum.SeatPart
-		if not (seat and seat.Parent == b) then
-			return false
-		end
-		return tick() - st.drive < 4
-	end
-	function M.Reset()
-		cancelBoat()
-		clearSession()
-		st.busy = false
-		st.cool = 0
-	end
-	function M.Hook(hrp, cf, speed, eps, B, dodge)
-		if dodge or not Settings["Use Boat Tween"] then
-			return false
-		end
-		local char = lp.Character
-		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		if not hum or hum.Health <= 0 or hrp.Parent ~= char then
-			return false
-		end
-		if st.busy then
-			return true
-		end
-		local tpos, hp = cf.Position, hrp.Position
-		local seat = hum.SeatPart
-		if st.session and not st.session.Parent then
-			clearSession()
-		end
-		if st.session and seat and seat.Parent == st.session then
-			st.riding, st.drive = true, tick()
-			st.seaY = st.seaY or seat.Position.Y
-			local ff = hrp:FindFirstChild("FloatForce")
-			if ff then
-				ff:Destroy()
-			end
-			TweenManager.CancelTweenOnly()
-			if flat(seat.Position, tpos) <= DISMOUNT_DIST or not zoneOk(tpos) then
-				st.busy = true
-				st.noBoatUntil, st.noBoatTarget = tick() + NOBOAT_SEC, tpos
-				pcall(dismount, hum, hrp)
-				st.busy = false
-				return true
-			end
-			local bspeed = tonumber(Settings["Value Speed Tween Boat"]) or 280
-			local sp = seat.Position
-			local off = sp - tpos
-			local aim = off.Magnitude > ARRIVE_DIST and (tpos + off.Unit * ARRIVE_DIST) or sp
-			aim = Vector3.new(aim.X, BOAT_TWEEN_Y, aim.Z)
-			if math.abs(sp.Y - BOAT_TWEEN_Y) > 0.5 then
-				pcall(function()
-					seat.CFrame = CFrame.new(sp.X, BOAT_TWEEN_Y, sp.Z) * (seat.CFrame - seat.Position)
-					seat.AssemblyLinearVelocity = Vector3.zero
-					seat.AssemblyAngularVelocity = Vector3.zero
-				end)
-			end
-			pcall(
-				manageTween,
-				seat,
-				CFrame.new(aim) * (seat.CFrame - seat.Position),
-				bspeed,
-				"TweenBoat"
-			)
-			return true
-		end
-		if st.riding then
-			clearSession()
-		end
-		if seat then
-			return false
-		end
-		if flat(hp, tpos) <= DISMOUNT_DIST then
-			clearSession()
-			return false
-		end
-		if tick() < st.cool then
-			why("dang cooldown " .. math.ceil(st.cool - tick()) .. "s")
-			return false
-		end
-		-- vua nhay xuong thuyen de toi dich nay: khong ngoi lai / mua lai, tween thuong
-		if st.noBoatTarget and tick() < st.noBoatUntil and flat(tpos, st.noBoatTarget) <= 300 then
-			return false
-		end
-		if not zoneOk(hp) or not zoneOk(tpos) then
-			why("ngoai vung cho phep (Y/X)")
-			return false
-		end
-		if nearAnyBoat(tpos) then
-			why("co thuyen gan dich")
-			return false
-		end
-		local pspeed = math.max(tonumber(Settings["Speed Tween "]) or 190, 1)
-		local bspeed = math.max(tonumber(Settings["Value Speed Tween Boat"]) or 280, 1)
-		local boat = st.session
-		local bseat = boat and boat:FindFirstChild("VehicleSeat")
-		local dealer = nearestDealer(hp)
-		if not bseat then
-			boat = myBoat(hp)
-			bseat = boat and boat:FindFirstChild("VehicleSeat")
-			-- thuyen cua minh xa hon NPC boat -> khong dung, di mua moi o NPC
-			if bseat and dealer and flat(hp, dealer) < flat(hp, bseat.Position) then
-				boat, bseat = nil, nil
-			end
-		end
-		if not bseat then
-			boat = nil
-			if not dealer then
-				-- khong co thuyen, khong thay NPC boat nao: tween thang toi dich
-				-- (moi lan Hook chay lai se check tiep, thay dealer thi chuyen sang mua)
-				return false
-			end
-		end
-		-- Chi dung thuyen khi dang gia: di toi thuyen/NPC + (mua) + chay thuyen toi cach dich DISMOUNT_DIST + bay not doan cuoi
-		-- phai nhanh hon bay thang. Dich gan thi bay thang, khong len thuyen roi lai nhay xuong.
-		do
-			local srcPos = bseat and bseat.Position or dealer
-			local boatLeg = flat(srcPos, tpos) - DISMOUNT_DIST
-			local worth = boatLeg >= MIN_BOAT_LEG
-			if worth then
-				local tDirect = (tpos - hp).Magnitude / pspeed
-				local tBoat = flat(hp, srcPos) / pspeed + (bseat and SIT_SEC or BUY_SEC) + boatLeg / bspeed + DISMOUNT_DIST / pspeed
-				worth = tBoat + BOAT_MARGIN_SEC < tDirect
-			end
-			if not worth then
-				if st.session and not st.riding then
-					clearSession()
-				end
-				why("dich gan / di thuyen khong nhanh hon bay thang")
-				return false
-			end
-		end
-		if bseat then
-			if st.session ~= boat then
-				st.session, st.riding, st.seaY, st.sitUntil = boat, false, nil, tick() + 20
-			elseif tick() > st.sitUntil then
-				clearSession()
-				st.cool = tick() + 30
-				return false
-			end
-			st.drive = tick()
-			B(hrp, bseat.CFrame, pspeed, 4, true)
-			return true
-		end
-		if (hp - dealer).Magnitude > 15 then
-			B(hrp, CFrame.new(dealer), pspeed, 8, true)
-			return true
-		end
-		st.busy = true
-		TweenManager.CancelTweenOnly()
-		pcall(function()
-			RS.Remotes.CommF_:InvokeServer("BuyBoat", BOAT_NAME)
-		end)
-		local t0, nb = tick(), nil
-		repeat
-			task.wait(0.25)
-			nb = myBoat(dealer, 400)
-		until nb or tick() - t0 > 6
-		st.busy = false
-		if not nb then
-			st.cool = tick() + 20
-			if type(WarnOnce) == "function" then
-				WarnOnce("BoatTweenBuy", "[BoatTween] Mua thuyen that bai (thieu tien / sai ten boat?). Tween thuong 20s.")
-			end
-			return false
-		end
-		st.session, st.riding, st.seaY, st.sitUntil = nb, false, nil, tick() + 20
-		st.drive = tick()
-		return true
-	end
-	return M
-end)()
 do
 	local Sea1Gate = {}
 	getgenv().Sea1Gate = Sea1Gate
@@ -7211,9 +6970,14 @@ function toTarget(P, e)
 		return
 	end
 	k.LastCall = tick()
-	local ownSeat = not G and not ReadyToDodge and Settings["Use Boat Tween"] and getgenv().BoatTween
-		and getgenv().BoatTween.OwnsSeat(Z)
+	local ownSeat = false
 	if Z and Z.Sit and not ownSeat then
+		-- dich la chinh chiec thuyen dang ngoi: giu nguyen, khong nhay ra
+		local seat = GetSeatPart(Z)
+		if seat and seat.Name == "VehicleSeat" and (P.Position - seat.Position).Magnitude <= 40 then
+			TweenManager.CancelCurrent()
+			return
+		end
 		TweenManager.CancelCurrent()
 		task.wait(0.1)
 		getgenv().noclip = false
@@ -9177,19 +8941,6 @@ SettingFarmMainSection.CreateToggle(
 	{ Title = "Use Submarine Teleport", Desc = nil, Default = Settings["Use Submarine Teleport"] or false },
 	function(I)
 		SaveSettings("Use Submarine Teleport", I)
-	end
-)
-SettingFarmMainSection.CreateToggle(
-	{
-		Title = "Use Boat Tween",
-		Desc = "Tween xa: mua Dinghy o Boat Dealer gan nhat, tween thang thuyen toi gan dich (khong co dinh Y) roi nhay xuong khi cach dich 350 stud (thuyen chay o Y 100). Toc do thuyen = Value Speed Tween Boat",
-		Default = Settings["Use Boat Tween"] ~= false,
-	},
-	function(I)
-		SaveSettings("Use Boat Tween", I)
-		if not I and getgenv().BoatTween then
-			pcall(getgenv().BoatTween.Reset)
-		end
 	end
 )
 SettingFarmMainSection.CreateSlider(
@@ -12025,6 +11776,234 @@ do
 		end
 		return false
 	end
+end
+ChristmasSection = FarmotherMain.CreateSection("Christmas Event")
+do
+	local TOGGLE = "Auto Farm ChristmasGiftBoxes"
+	local ATTACK_DISTANCE = 15 -- khoang cach bat dau danh
+	local BOX_TIMEOUT = 15 -- danh qua lau khong vo thi bo qua hop do
+	local SKIP_TIME = 60 -- bo qua hop bi loi trong bao lau (giay)
+	local skipped = setmetatable({}, { __mode = "k" })
+	local loopToken = 0
+
+	-- RE/RegisterAttack + RE/RegisterHit (cung dinh dang voi IceLightAttack)
+	local function sendHit(box, part)
+		local net = game:GetService("ReplicatedStorage").Modules.Net
+		local attack = net:FindFirstChild("RE/RegisterAttack")
+		local hit = net:FindFirstChild("RE/RegisterHit")
+		if not attack or not hit then
+			return
+		end
+		local player = game.Players.LocalPlayer
+		local id = tostring(player.UserId):sub(2, 4) .. tostring(coroutine.running()):sub(11, 15)
+		local hitList = { { box, part } }
+		local rootPart = box:FindFirstChild("RootPart", true)
+		if rootPart and rootPart ~= part then
+			table.insert(hitList, { box, rootPart })
+		end
+		attack:FireServer(0.4)
+		hit:FireServer(part, hitList, id)
+	end
+
+	local function getBoxPart(box)
+		local body = box:FindFirstChild("BoxBody", true)
+		if body and body:IsA("BasePart") then
+			return body
+		end
+		if box:IsA("BasePart") then
+			return box
+		end
+		return box.PrimaryPart
+			or box:FindFirstChild("HumanoidRootPart")
+			or box:FindFirstChildWhichIsA("BasePart", true)
+	end
+
+	local function getNearestBox()
+		local folder = workspace:FindFirstChild("ChristmasGiftBoxes")
+		local character = game.Players.LocalPlayer.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if not folder or not root then
+			return nil
+		end
+		local nearest, nearestPart
+		local nearestDistance = math.huge
+		for _, box in ipairs(folder:GetChildren()) do
+			if not (skipped[box] and tick() < skipped[box]) then
+				local part = getBoxPart(box)
+				if part then
+					local distance = (part.Position - root.Position).Magnitude
+					if distance < nearestDistance then
+						nearest, nearestPart, nearestDistance = box, part, distance
+					end
+				end
+			end
+		end
+		return nearest, nearestPart
+	end
+
+	local function isRunning(token)
+		return Settings[TOGGLE] and loopToken == token and StackFarmOther
+	end
+
+	local MOB_RANGE = 150 -- farm moi mob trong pham vi nay quanh player
+
+	local function getNearbyMob()
+		local enemies = workspace:FindFirstChild("Enemies")
+		local character = game.Players.LocalPlayer.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if not enemies or not root then
+			return nil
+		end
+		local nearest
+		local nearestDistance = MOB_RANGE
+		for _, mob in ipairs(enemies:GetChildren()) do
+			local mobRoot = mob:FindFirstChild("HumanoidRootPart")
+			if mobRoot and not mob:GetAttribute("IsBoat") and IsMobAlive(mob) then
+				local distance = (mobRoot.Position - root.Position).Magnitude
+				if distance <= nearestDistance then
+					nearest, nearestDistance = mob, distance
+				end
+			end
+		end
+		return nearest
+	end
+
+	local function farmMob(mob, token)
+		repeat
+			task.wait()
+			sizepart(mob)
+			BringMob(mob)
+			UsedualFlock()
+			ClickM1(mob)
+			if Settings["Select Weapon"] == "Blox Fruit" then
+				toTarget(FarmCF(mob.HumanoidRootPart, FruitFarmY()))
+			else
+				toTarget(FarmCF(mob.HumanoidRootPart, BuddhaFarmY()))
+			end
+		until not isRunning(token)
+			or not mob.Parent
+			or not mob:FindFirstChild("HumanoidRootPart")
+			or not IsMobAlive(mob)
+	end
+
+	-- theo doi thong bao "Obtained <Candy>" de chuyen sang hop khac
+	local lastCandy = 0
+	do
+		local function checkText(label)
+			local text = label.Text
+			if text:find("Obtained", 1, true) and text:find("Candy", 1, true) then
+				lastCandy = tick()
+			end
+		end
+
+		if getgenv().__XmasCandyConn then
+			getgenv().__XmasCandyConn:Disconnect()
+		end
+		local playerGui = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+		getgenv().__XmasCandyConn = playerGui.DescendantAdded:Connect(function(obj)
+			if obj:IsA("TextLabel") then
+				checkText(obj)
+				obj:GetPropertyChangedSignal("Text"):Connect(function()
+					checkText(obj)
+				end)
+			end
+		end)
+	end
+
+	local function farmBox(box, part, token)
+		local attackStart
+		local engagedAt -- thoi diem bat dau danh hop nay
+		local lastHits = box:GetAttribute("GiftBoxHits") or 0
+		repeat
+			task.wait()
+			local character = game.Players.LocalPlayer.Character
+			local root = character and character:FindFirstChild("HumanoidRootPart")
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			if not root or not humanoid or humanoid.Health <= 0 then
+				return
+			end
+			-- dung ngang hop va quay mat vao hop
+			toTarget(CFrame.lookAt(part.Position + Vector3.new(0, 1, 4), part.Position), true)
+			if (part.Position - root.Position).Magnitude <= ATTACK_DISTANCE then
+				attackStart = attackStart or tick()
+				engagedAt = engagedAt or tick()
+				local melee = NameWeapon("Melee")
+				if melee then
+					equiptool(melee)
+					local tool = character:FindFirstChild(melee)
+					if tool then
+						pcall(function()
+							tool:Activate()
+						end)
+					end
+				end
+				AttackFunction(80)
+				-- hop qua khong co Humanoid nen gui hit thang vao BoxBody
+				sendHit(box, part)
+				task.wait(0.3)
+				local hits = box:GetAttribute("GiftBoxHits") or 0
+				if hits ~= lastHits then
+					lastHits = hits
+					attackStart = tick() -- con an hit thi tiep tuc danh
+					print("[Christmas] Hits:", hits, "State:", box:GetAttribute("GiftBoxState"))
+				end
+				if lastCandy >= engagedAt then
+					-- da nhan Candy tu hop nay -> bay sang hop khac
+					skipped[box] = tick() + SKIP_TIME
+					return
+				end
+				if tick() - attackStart >= BOX_TIMEOUT then
+					skipped[box] = tick() + SKIP_TIME
+					return
+				end
+			end
+		until not isRunning(token) or not box.Parent or not part.Parent
+	end
+
+	ChristmasSection.CreateToggle(
+		{ Title = TOGGLE, Desc = nil, Default = Settings[TOGGLE] or false },
+		function(y)
+			SaveSettings(TOGGLE, y)
+			loopToken = loopToken + 1
+			local token = loopToken
+			if not y then
+				pcall(function()
+					TweenManager.CancelCurrent()
+				end)
+				return
+			end
+			task.spawn(function()
+				while Settings[TOGGLE] and loopToken == token do
+					local ok, err = pcall(function()
+						if not StackFarmOther then
+							return
+						end
+						-- co mob trong 150 stud thi farm truoc, het moi quay lai dap hop
+						local mob = getNearbyMob()
+						if mob then
+							farmMob(mob, token)
+							return
+						end
+						local box, part = getNearestBox()
+						if box then
+							farmBox(box, part, token)
+							if not box.Parent then
+								-- cho mob spawn sau khi hop vo
+								local waitStart = tick()
+								while isRunning(token) and tick() - waitStart < 1.5 and not getNearbyMob() do
+									task.wait(0.1)
+								end
+							end
+						end
+					end)
+					if not ok then
+						warn("[Christmas]", err)
+					end
+					task.wait(0.2)
+				end
+			end)
+		end
+	)
 end
 HiddenEventSection = FarmotherMain.CreateSection("Secret Quest")
 StatusHiddenProgress = HiddenEventSection.CreateLabel({ Title = "Secret Quest : 0/39 Quests" })
@@ -19219,10 +19198,22 @@ DevilFruitSection.CreateToggle(
 	end
 )
 RaidsSection = DFRaidMain.CreateSection("Raids")
-g, b, s, R = {}, next, require(game.ReplicatedStorage.Raids)
-for y, y in b, s, R do
-	for b, b in next, y, nil do
-		table.insert(g, b)
+g = {}
+do
+	local ok, raids = pcall(require, game.ReplicatedStorage.Raids)
+	if ok and type(raids) == "table" then
+		for _, group in pairs(raids) do
+			if type(group) == "table" then
+				for _, name in pairs(group) do
+					if type(name) == "string" then
+						table.insert(g, name)
+					end
+				end
+			end
+		end
+	end
+	if #g == 0 then
+		warn("[Raids] Khong doc duoc danh sach raid tu ReplicatedStorage.Raids")
 	end
 end
 RaidsSection.CreateDropdown(
@@ -20034,7 +20025,19 @@ function DetectPropHitboxPlaceholder()
 	end
 	return P
 end
-ExplorerBuffs = require(game:GetService("ReplicatedStorage").DungeonShared.ExplorerBuffs)
+ExplorerBuffs = { ExplorerBuffs = {} }
+do
+	local module = game:GetService("ReplicatedStorage"):FindFirstChild("ExplorerBuffs", true)
+	local ok, res = false, nil
+	if module and module:IsA("ModuleScript") then
+		ok, res = pcall(require, module)
+	end
+	if ok and type(res) == "table" and type(res.ExplorerBuffs) == "table" then
+		ExplorerBuffs = res
+	else
+		warn("[Dungeon] Khong tim thay ExplorerBuffs, danh sach Card Priority se trong")
+	end
+end
 function stripFont(b)
 	return (b:gsub("<.->", ""))
 end
@@ -20640,7 +20643,7 @@ local function BoatHasPassenger(seat)
 	for _, v in ipairs(boat:GetChildren()) do
 		if v.Name == "Cannon" then
 			local s = v:FindFirstChild("Seat")
-			if s and (s.Occupant or s:FindFirstChild("SeatWeld")) then
+			if s and ((s:IsA("Seat") or s:IsA("VehicleSeat")) and s.Occupant or (s:FindFirstChild("SeatWeld") or s:FindFirstChild("ServerSeatWeld"))) then
 				return true
 			end
 		end
@@ -20650,206 +20653,504 @@ end
 local function flatDist(a, b)
 	return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude
 end
+-- Game update: server giu quyen dieu khien thuyen -> lai thuyen bang phim di chuyen
+-- W: tien, S: lui, A/D: queo. Co do vat can phia truoc (da, tuong, dao) de ne.
 function manageTween(J, F, q, c, lvl)
 	if not J or not J:IsA("BasePart") or typeof(F) ~= "CFrame" then
 		return
 	end
-	q = math.max(tonumber(Settings["Value Speed Tween Boat"]) or tonumber(q) or 280, 1)
 	c = c or "TweenBoat"
-	if not y[J] and (J.Position - F.Position).Magnitude <= H then
-		return
+	local ARRIVE = 60 -- cach dich bao nhieu thi dung
+
+	local function flatOffset()
+		return Vector3.new(F.Position.X - J.Position.X, 0, F.Position.Z - J.Position.Z)
 	end
 	local cur = y[J]
 	if cur and cur.TweenKey == c and cur.PlaybackState == Enum.PlaybackState.Playing then
-		cur.Target, cur.Speed, cur.Level = F, q, lvl and true or nil
+		cur.Target, cur.LastRequest = F, tick()
 		getgenv()[c] = cur
 		return cur
+	end
+	if not cur and flatOffset().Magnitude <= ARRIVE then
+		return
 	end
 	if cur then
 		cur:Cancel()
 	end
-	local prev = getgenv()[c]
-	if prev then
+	if getgenv().__BoatDrive then
 		pcall(function()
-			prev:Cancel()
+			getgenv().__BoatDrive:Cancel() -- chi mot bo lai duoc giu phim
 		end)
 	end
-	local boat = J.Parent
-	local isModel = boat and boat:IsA("Model")
-	local rel = isModel and J.CFrame:ToObjectSpace(boat:GetPivot()) or CFrame.new()
-	local function place(seatCF)
-		if isModel then
-			boat:PivotTo(seatCF * rel)
-		else
-			J.CFrame = seatCF
+
+	local input = game:GetService("VirtualInputManager")
+	local held = {}
+	local function setKey(key, down)
+		-- dang giu thi 0.5s gui lai 1 lan, phong game tu nha phim
+		if down then
+			if not held[key] or tick() - held[key] >= 0.5 then
+				held[key] = tick()
+				input:SendKeyEvent(true, key, false, game)
+			end
+		elseif held[key] then
+			held[key] = nil
+			input:SendKeyEvent(false, key, false, game)
 		end
-		J.AssemblyLinearVelocity = Vector3.zero
-		J.AssemblyAngularVelocity = Vector3.zero
 	end
-	local D = { PlaybackState = Enum.PlaybackState.Playing, Speed = q, Target = F, TweenKey = c, Level = lvl and true or nil }
+	local function press(forward, back, left, right)
+		setKey(Enum.KeyCode.W, forward)
+		setKey(Enum.KeyCode.S, back)
+		setKey(Enum.KeyCode.A, left)
+		setKey(Enum.KeyCode.D, right)
+	end
+
+	local D = { PlaybackState = Enum.PlaybackState.Playing, Target = F, TweenKey = c, LastRequest = tick() }
+	local created = tick()
 	local finished, paused = false, false
-	local noclipConn
-	local lifted, baseY, lastOv = false, J.Position.Y, nil
-	local W = J.CFrame
-	local bv = J:FindFirstChild("SeaBoatBV")
-	if not bv then
-		bv = Instance.new("BodyVelocity")
-		bv.Name = "SeaBoatBV"
-		bv.Velocity = Vector3.zero
-		bv.MaxForce = Vector3.new(0, math.huge, 0)
-		bv.P = 9999
-		bv.Parent = J
-	end
 	local function finish(state)
 		if finished then
 			return
 		end
 		finished = true
-		if noclipConn then
-			noclipConn:Disconnect()
-			noclipConn = nil
-		end
-		if lastOv then
-			task.delay(4, function()
-				if J.Parent and not y[J] and not BoatHasPassenger(J) and bv.Parent then
-					bv:Destroy()
-				end
-			end)
-		else
-			if lifted and J.Parent then
-				pcall(function()
-					place(CFrame.new(J.Position.X, baseY, J.Position.Z) * (J.CFrame - J.CFrame.Position))
-				end)
-			end
-			if bv.Parent then
-				bv:Destroy()
-			end
-		end
+		press(false, false, false, false)
 		D.PlaybackState = state
-		P = math.max(P - 1, 0)
 		if y[J] == D then
 			y[J] = nil
 		end
 		if getgenv()[c] == D then
 			getgenv()[c] = nil
 		end
-		if P == 0 and not (type(ToggleNoclip) == "function" and ToggleNoclip() == true) then
-			l(false)
-			getgenv().noclip = false
+		if getgenv().__BoatDrive == D then
+			getgenv().__BoatDrive = nil
 		end
 	end
-	D.Play = function(s)
-		if finished then return end
-		paused = false
-		s.PlaybackState = Enum.PlaybackState.Playing
+	D.Play = function(self)
+		if not finished then
+			paused = false
+			self.PlaybackState = Enum.PlaybackState.Playing
+		end
 	end
-	D.Pause = function(s)
-		if finished then return end
-		paused = true
-		s.PlaybackState = Enum.PlaybackState.Paused
+	D.Pause = function(self)
+		if not finished then
+			paused = true
+			self.PlaybackState = Enum.PlaybackState.Paused
+		end
 	end
 	D.Cancel = function()
 		finish(Enum.PlaybackState.Cancelled)
 	end
-	D.Destroy = function(s)
-		s:Cancel()
+	D.Destroy = function(self)
+		self:Cancel()
 	end
 	y[J] = D
 	getgenv()[c] = D
-	P = P + 1
-	l(true)
-	getgenv().noclip = true
-	do
-		local parts, nextScan = {}, 0
-		noclipConn = x.Stepped:Connect(function()
-			if finished or not J.Parent then
-				return
+	getgenv().__BoatDrive = D
+
+	local boat = J.Parent
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.IgnoreWater = true
+	params.RespectCanCollide = true -- bo qua hieu ung, vung khong va cham
+
+	local RAYS = 72 -- so tia quet (moi 5 do)
+	local RANGE = 250 -- tam quet
+	local CELL = 20 -- kich thuoc o ban do
+	local HORIZON = 400 -- ve duong truoc toi da
+	local MEMORY = 30 -- nho vat can bao lau (giay)
+
+	-- ===== hinh ve (chi hien o may minh, khong bi tia quet trung) =====
+	local folder
+	local rayParts, pathParts = {}, {}
+	local function newLine(color, thickness)
+		local part = Instance.new("Part")
+		part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery = true, false, false, false
+		part.CastShadow = false
+		part.Material = Enum.Material.Neon
+		part.Color = color
+		part.Size = Vector3.new(thickness, thickness, 1)
+		part.Parent = folder
+		return part
+	end
+	local function setLine(part, a, b)
+		local length = (b - a).Magnitude
+		if length < 0.1 then
+			part.Transparency = 1
+			return
+		end
+		part.Size = Vector3.new(part.Size.X, part.Size.Y, length)
+		part.CFrame = CFrame.lookAt(a:Lerp(b, 0.5), b)
+	end
+	local function clearDraw()
+		if folder then
+			folder:Destroy()
+			folder = nil
+		end
+		rayParts, pathParts = {}, {}
+	end
+	local function ensureFolder()
+		if Settings["Show Boat Lidar"] == false then
+			clearDraw()
+			return false
+		end
+		if not folder or not folder.Parent then
+			clearDraw()
+			folder = Instance.new("Folder")
+			folder.Name = "TopiBoatLidar"
+			folder.Parent = workspace.CurrentCamera
+		end
+		return true
+	end
+
+	-- ===== mat nuoc =====
+	local function waterHeight()
+		local p = RaycastParams.new()
+		p.FilterType = Enum.RaycastFilterType.Exclude
+		local ignore = { boat, t.Character }
+		for _ = 1, 5 do
+			p.FilterDescendantsInstances = ignore
+			local hit = workspace:Raycast(J.Position + Vector3.new(0, 5, 0), Vector3.new(0, -100, 0), p)
+			if not hit then
+				break
 			end
-			if tick() >= nextScan then
-				nextScan = tick() + 0.5
-				parts = {}
-				local b = J.Parent
-				while b and b.Parent and b.Parent.Name ~= "Boats" and b.Parent ~= workspace do
-					b = b.Parent
+			if hit.Instance.Name:find("Water") then
+				return hit.Position.Y + 1
+			end
+			table.insert(ignore, hit.Instance)
+		end
+		return J.Position.Y - 5
+	end
+
+	-- ===== ban do vat can =====
+	local blocked, near = {}, {} -- key o -> thoi diem het han
+	local inflate = 1
+	local function cellOf(v)
+		return math.floor(v / CELL + 0.5)
+	end
+	local function key(x, z)
+		return x .. ":" .. z
+	end
+	local function addObstacle(point, duration)
+		local cx, cz, expire = cellOf(point.X), cellOf(point.Z), tick() + duration
+		local outer = inflate + 1
+		for dx = -outer, outer do
+			for dz = -outer, outer do
+				local d = math.sqrt(dx * dx + dz * dz)
+				if d <= inflate + 0.5 then
+					blocked[key(cx + dx, cz + dz)] = expire
+				elseif d <= outer + 0.5 then
+					near[key(cx + dx, cz + dz)] = expire
 				end
-				for _, src in ipairs({ b, t.Character }) do
-					if src then
-						for _, d in ipairs(src:GetDescendants()) do
-							if d:IsA("BasePart") then
-								parts[#parts + 1] = d
-							end
+			end
+		end
+	end
+	local function isBlocked(x, z)
+		local expire = blocked[key(x, z)]
+		return expire ~= nil and expire > tick()
+	end
+	local function isNear(x, z)
+		local expire = near[key(x, z)]
+		return expire ~= nil and expire > tick()
+	end
+
+	-- ===== quet LiDAR =====
+	local function scan(waterY, halfWidth)
+		local ignore = { boat, t.Character }
+		for _, name in ipairs({ "Enemies", "Characters", "SeaBeasts" }) do
+			local f = workspace:FindFirstChild(name)
+			if f then
+				table.insert(ignore, f)
+			end
+		end
+		local function cast(origin, dir)
+			for _ = 1, 4 do
+				params.FilterDescendantsInstances = ignore
+				local hit = workspace:Raycast(origin, dir * RANGE, params)
+				if not hit then
+					return nil
+				end
+				if not hit.Instance.Name:find("Water") then
+					return hit
+				end
+				table.insert(ignore, hit.Instance)
+			end
+			return nil
+		end
+		local look = J.CFrame.LookVector
+		look = Vector3.new(look.X, 0, look.Z).Unit
+		local side = Vector3.new(-look.Z, 0, look.X)
+		local front = RANGE -- vat can gan nhat trong lan chay phia truoc
+		local draw = ensureFolder()
+		for i = 1, RAYS do
+			local angle = math.rad((i - 1) * 360 / RAYS)
+			local dir = CFrame.Angles(0, angle, 0):VectorToWorldSpace(look)
+			local best, bestDistance = nil, RANGE
+			for _, height in ipairs({ 0, 12 }) do
+				local origin = J.Position + Vector3.new(0, height, 0)
+				local hit = cast(origin, dir)
+				if hit then
+					local flat = Vector3.new(hit.Position.X - origin.X, 0, hit.Position.Z - origin.Z)
+					if flat.Magnitude < bestDistance then
+						best, bestDistance = hit.Position, flat.Magnitude
+					end
+				end
+			end
+			if best then
+				addObstacle(best, MEMORY)
+				local rel = best - J.Position
+				local ahead = rel:Dot(look)
+				if ahead > 0 and math.abs(rel:Dot(side)) <= halfWidth + 6 then
+					front = math.min(front, ahead)
+				end
+			end
+			if draw then
+				local part = rayParts[i]
+				if not part then
+					part = newLine(Color3.new(0, 1, 0), 0.4)
+					rayParts[i] = part
+				end
+				part.Color = best and Color3.fromRGB(255, 30, 30) or Color3.fromRGB(60, 255, 90)
+				part.Transparency = best and 0.2 or 0.88
+				local from = Vector3.new(J.Position.X, waterY + 3, J.Position.Z)
+				setLine(part, from, from + dir * bestDistance)
+			end
+		end
+		return front
+	end
+
+	-- ===== tim duong (A*) =====
+	local DIRS = {
+		{ 1, 0, 1 }, { -1, 0, 1 }, { 0, 1, 1 }, { 0, -1, 1 },
+		{ 1, 1, 1.414 }, { 1, -1, 1.414 }, { -1, 1, 1.414 }, { -1, -1, 1.414 },
+	}
+	local function lineFree(a, b)
+		local diff = b - a
+		local steps = math.max(1, math.ceil(diff.Magnitude / (CELL / 2)))
+		for i = 1, steps do
+			local p = a + diff * (i / steps)
+			local x, z = cellOf(p.X), cellOf(p.Z)
+			if isBlocked(x, z) or isNear(x, z) then
+				return false
+			end
+		end
+		return true
+	end
+
+	local function planPath(goal)
+		local start = J.Position
+		local sx, sz = cellOf(start.X), cellOf(start.Z)
+		local gx, gz = goal.X / CELL, goal.Z / CELL
+		local function heuristic(x, z)
+			return math.sqrt((gx - x) ^ 2 + (gz - z) ^ 2)
+		end
+		-- hang doi uu tien (heap)
+		local heap = {}
+		local function push(node)
+			table.insert(heap, node)
+			local i = #heap
+			while i > 1 do
+				local p = math.floor(i / 2)
+				if heap[p].f <= heap[i].f then
+					break
+				end
+				heap[p], heap[i] = heap[i], heap[p]
+				i = p
+			end
+		end
+		local function pop()
+			local top = heap[1]
+			local last = table.remove(heap)
+			if #heap > 0 then
+				heap[1] = last
+				local i = 1
+				while true do
+					local l, r, m = i * 2, i * 2 + 1, i
+					if heap[l] and heap[l].f < heap[m].f then
+						m = l
+					end
+					if heap[r] and heap[r].f < heap[m].f then
+						m = r
+					end
+					if m == i then
+						break
+					end
+					heap[m], heap[i] = heap[i], heap[m]
+					i = m
+				end
+			end
+			return top
+		end
+
+		local first = { x = sx, z = sz, g = 0, f = heuristic(sx, sz) }
+		local cost = { [key(sx, sz)] = 0 }
+		local closed = {}
+		local best, bestH = first, first.f
+		push(first)
+		local count = 0
+		while #heap > 0 and count < 2500 do
+			local node = pop()
+			local k = key(node.x, node.z)
+			if not closed[k] then
+				closed[k] = true
+				count = count + 1
+				local h = heuristic(node.x, node.z)
+				if h < bestH then
+					best, bestH = node, h
+				end
+				local fromStart = math.sqrt((node.x - sx) ^ 2 + (node.z - sz) ^ 2)
+				if h <= 2 or fromStart * CELL >= HORIZON then
+					best = node
+					break
+				end
+				for _, d in ipairs(DIRS) do
+					local x, z = node.x + d[1], node.z + d[2]
+					local nk = key(x, z)
+					local penalty = 0
+					local passable = true
+					if isBlocked(x, z) then
+						-- dang dung sat vat can thi van cho thoat ra, gia rat cao
+						passable = math.abs(x - sx) <= inflate + 1 and math.abs(z - sz) <= inflate + 1
+						penalty = 15
+					elseif isNear(x, z) then
+						penalty = 2
+					end
+					if passable and not closed[nk] then
+						local g = node.g + d[3] + penalty
+						if not cost[nk] or g < cost[nk] then
+							cost[nk] = g
+							push({ x = x, z = z, g = g, f = g + heuristic(x, z), parent = node })
 						end
 					end
 				end
 			end
-			for i = 1, #parts do
-				if parts[i].CanCollide then
-					parts[i].CanCollide = false
+		end
+
+		local cells = {}
+		local node = best
+		while node and node.parent do
+			table.insert(cells, 1, Vector3.new(node.x * CELL, start.Y, node.z * CELL))
+			node = node.parent
+		end
+		local goalFlat = Vector3.new(goal.X, start.Y, goal.Z)
+		if #cells == 0 or (goalFlat - cells[#cells]).Magnitude <= CELL * 3 then
+			table.insert(cells, goalFlat)
+		end
+		-- lam muot: noi thang toi diem xa nhat khong bi chan
+		local path = { start }
+		local i = 1
+		while i <= #cells do
+			local j = i
+			while j < #cells and lineFree(path[#path], cells[j + 1]) do
+				j = j + 1
+			end
+			table.insert(path, cells[j])
+			i = j + 1
+		end
+		return path
+	end
+
+	local function drawPath(path, waterY)
+		if not ensureFolder() then
+			return
+		end
+		for i = 1, math.max(#path - 1, #pathParts) do
+			local part = pathParts[i]
+			if not part then
+				part = newLine(Color3.fromRGB(0, 200, 255), 2)
+				pathParts[i] = part
+			end
+			local a, b = path[i], path[i + 1]
+			if a and b then
+				part.Transparency = 0.1
+				setLine(part, Vector3.new(a.X, waterY, a.Z), Vector3.new(b.X, waterY, b.Z))
+			else
+				part.Transparency = 1
+			end
+		end
+	end
+
+	-- diem tren duong cach thuyen mot doan de lai toi
+	local function aimPoint(path, distance)
+		local travelled = 0
+		for i = 1, #path - 1 do
+			local a, b = path[i], path[i + 1]
+			local length = (b - a).Magnitude
+			if travelled + length >= distance and length > 0 then
+				return a:Lerp(b, (distance - travelled) / length)
+			end
+			travelled = travelled + length
+		end
+		return path[#path]
+	end
+
+	task.spawn(function()
+		local ok, err = pcall(function()
+			local _, size = boat:GetBoundingBox()
+			local halfWidth = math.clamp(math.min(size.X, size.Z) / 2, 8, 30)
+			local halfLength = math.max(size.X, size.Z) / 2
+			local danger = math.clamp(halfLength + 20, 40, 80)
+			inflate = math.max(1, math.ceil((halfWidth + 8) / CELL))
+			local waterY = waterHeight()
+			local checkAt, checkPos = tick() + 3, J.Position
+			local backUntil, backSide = 0, 1
+
+			while not finished and J.Parent do
+				local hum = t.Character and t.Character:FindFirstChildOfClass("Humanoid")
+				if not hum then
+					break
 				end
+				-- chi dung giua duong khi vua tat toggle va khong con ai yeu cau lai
+				if (getgenv().__BoatOffAt or 0) >= created - 2 and tick() - D.LastRequest > 3 then
+					break
+				end
+				F = D.Target
+				local offset = flatOffset()
+				if paused or not hum.Sit then
+					press(false, false, false, false)
+					clearDraw()
+					checkAt, checkPos = tick() + 3, J.Position
+				elseif offset.Magnitude <= ARRIVE then
+					finish(Enum.PlaybackState.Completed)
+				else
+					local front = scan(waterY, halfWidth)
+					local path = planPath(F.Position)
+					drawPath(path, waterY)
+
+					local look = J.CFrame.LookVector
+					look = Vector3.new(look.X, 0, look.Z).Unit
+					local aim = aimPoint(path, math.max(halfLength + 30, 60)) - J.Position
+					aim = Vector3.new(aim.X, 0, aim.Z)
+					local want = aim.Magnitude > 1 and aim.Unit or offset.Unit
+					-- goc duong = can queo phai
+					local angle = math.deg(math.atan2(-look:Cross(want).Y, look:Dot(want)))
+
+					if tick() < backUntil then
+						press(false, true, backSide > 0, backSide < 0)
+						checkAt, checkPos = tick() + 3, J.Position
+					elseif front < danger and math.abs(angle) < 100 then
+						backSide = angle >= 0 and 1 or -1
+						backUntil = tick() + 2
+					else
+						press(true, false, angle < -8, angle > 8)
+						if tick() >= checkAt then
+							if (J.Position - checkPos).Magnitude < 8 then
+								warn("[BoatDrive] Thuyen bi ket -> lui va tim duong khac")
+								-- danh dau vat can vo hinh phia truoc de doi duong
+								addObstacle(J.Position + look * (halfLength + CELL * (inflate + 1)), MEMORY)
+								backSide = angle >= 0 and 1 or -1
+								backUntil = tick() + 2.5
+							end
+							checkAt, checkPos = tick() + 3, J.Position
+						end
+					end
+				end
+				task.wait(0.2)
 			end
 		end)
-	end
-	local function effective()
-		local tgt = D.Target
-		local rot = tgt - tgt.Position
-		if BoatHasPassenger(J) then
-			local sea3 = game.PlaceId == getgenv().CheckPlaceId
-			local nearTiki = sea3 and flatDist(J.Position, TIKI_POS) < TIKI_AVOID_R
-			if D.Level then
-				local yy = nearTiki and 1000 or 160
-				return CFrame.new(tgt.X, yy, tgt.Z) * rot, yy
-			end
-			if sea3 then
-				if not lifted then
-					if nearTiki and flatDist(tgt.Position, TIKI_POS) > TIKI_AVOID_R then
-						lifted, baseY = true, J.Position.Y
-					end
-				elseif flatDist(J.Position, TIKI_POS) >= TIKI_AVOID_R + 200 or flatDist(J.Position, tgt.Position) < 50 then
-					lifted = false
-				end
-				if lifted then
-					local yy = baseY + TIKI_LIFT_Y
-					return CFrame.new(tgt.X, yy, tgt.Z) * rot, yy
-				end
-			end
+		if not ok then
+			warn("[BoatDrive]", err)
 		end
-		return tgt, nil
-	end
-	task.spawn(function()
-		while not finished and J.Parent do
-			local dt = x.Heartbeat:Wait()
-			if not paused then
-				local hum = t.Character and t.Character:FindFirstChildOfClass("Humanoid")
-				if not hum or hum.SeatPart ~= J then
-					WarnOnce("BoatNotSeated", "Chua ngoi tren ghe thuyen nen server khong nhan vi tri tween. Da dung tween.")
-					finish(Enum.PlaybackState.Cancelled)
-					break
-				end
-				local E, ov = effective()
-				if ov ~= lastOv then
-					local ny = ov or E.Y
-					W = CFrame.new(W.X, ny, W.Z) * (W - W.Position)
-					lastOv = ov
-				end
-				if (J.Position - W.Position).Magnitude > 100 then
-					W = J.CFrame
-				end
-				local diff = E.Position - W.Position
-				local d = diff.Magnitude
-				local step = math.min(D.Speed, 4000) * dt
-				if d <= step or d <= H then
-					W = E
-					place(E)
-					finish(Enum.PlaybackState.Completed)
-					break
-				end
-				W = W:Lerp(E, step / d)
-				place(W)
-			end
-		end
-		if not finished then
-			finish(Enum.PlaybackState.Cancelled)
-		end
+		clearDraw()
+		finish(Enum.PlaybackState.Cancelled)
 	end)
 	return D
 end
@@ -20920,7 +21221,7 @@ end
 function GetOwnerDrivenBoat(name)
 	local plr = game:GetService("Players"):FindFirstChild(name or "")
 	local hum = plr and plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
-	local seat = hum and hum.SeatPart
+	local seat = hum and GetSeatPart(hum)
 	if seat and seat.Name == "VehicleSeat" then
 		return seat.Parent
 	end
@@ -20961,7 +21262,7 @@ function checkFriendCannon(boat)
 	for _, v in ipairs(boat:GetChildren()) do
 		if v.Name == "Cannon" then
 			local seat = v:FindFirstChild("Seat")
-			if seat and not seat:FindFirstChild("SeatWeld") then
+			if seat and not (seat:FindFirstChild("SeatWeld") or seat:FindFirstChild("ServerSeatWeld")) then
 				return v
 			end
 		end
@@ -20981,7 +21282,7 @@ function MultiSeaReady(boat)
 			local plr = game:GetService("Players"):FindFirstChild(name)
 			if plr then
 				local hum = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
-				local seat = hum and hum.SeatPart
+				local seat = hum and GetSeatPart(hum)
 				if not (seat and seat.Name == "Seat" and seat.Parent and seat.Parent.Name == "Cannon" and seat.Parent.Parent == boat) then
 					return false
 				end
@@ -22033,8 +22334,7 @@ function checkboatFind()
 			if
 				H:FindFirstChild("Owner")
 				and t:DistanceFromCharacter(H.VehicleSeat.Position) < 10
-				and t.Character.Humanoid.SeatPart
-				and t.Character.Humanoid.SeatPart.Name == "VehicleSeat"
+				and t.Character.Humanoid.Sit
 				and H.Humanoid.Value > 0
 			then
 				return H
@@ -22144,16 +22444,6 @@ function AutoFindLeviathan()
 			local C = false
 			g.VehicleSeat.BodyVelocity.MaxForce = Vector3.new(1 / 0, 1 / 0, 1 / 0)
 			local J = s(g.VehicleSeat.Position.Y, 1000)
-			if not t.PlayerGui.Main.Compass.Frame.DangerLevel.Visible then
-				wait(0.2)
-				g.VehicleSeat.CFrame = g.VehicleSeat.CFrame * CFrame.new(0, J, 0)
-				wait(1)
-				C = true
-			else
-				wait(0.2)
-				g.VehicleSeat.CFrame = g.VehicleSeat.CFrame * CFrame.new(0, s(g.VehicleSeat.Position.Y, 160), 0)
-				wait(1)
-			end
 			J = false
 			repeat
 				task.wait(0.5)
@@ -22165,69 +22455,6 @@ function AutoFindLeviathan()
 							D.CanCollide = false
 						end
 					end
-				end
-				if
-					C
-					and (
-						t.PlayerGui.Main.Compass.Frame.DangerLevel.Visible
-							and t.PlayerGui.Main.Compass.Frame.DangerText.Visible
-							and tonumber(
-								game:GetService("Players").LocalPlayer.PlayerGui.Main.Compass.Frame.DangerLevel.TextLabel.Text
-							) >= 1
-						or _(t.Character.HumanoidRootPart.CFrame) >= 4000
-					)
-				then
-					getgenv().TweenBoat:Pause()
-					getgenv().TweenBoat:Cancel()
-					wait(0.5)
-					g.VehicleSeat.CFrame = g.VehicleSeat.CFrame * CFrame.new(0, s(g.VehicleSeat.Position.Y, 160), 0)
-					wait(0.5)
-					C = false
-				end
-				if not C and g.VehicleSeat.Position.Y < 150 then
-					if getgenv().TweenBoat then
-						getgenv().TweenBoat:Pause()
-						getgenv().TweenBoat:Cancel()
-					end
-					if getgenv().TweenBoatBack then
-						getgenv().TweenBoatBack:Pause()
-						getgenv().TweenBoatBack:Cancel()
-					end
-					wait(0.5)
-					g.VehicleSeat.CFrame = g.VehicleSeat.CFrame * CFrame.new(0, s(g.VehicleSeat.Position.Y, 160), 0)
-				end
-				if not J and (DetectSeaEventDodge(true)) and g.VehicleSeat.Position.Y < 500 then
-					y, P =
-						CFrame.new(-118834.515625, 500, -78.9505844116211) * CFrame.new(0, 0, 99999999),
-						CFrame.new(-32975.9921875, 500, 25963.7109375)
-					if getgenv().TweenBoat then
-						getgenv().TweenBoat:Pause()
-						getgenv().TweenBoat:Cancel()
-					end
-					if getgenv().TweenBoatBack then
-						getgenv().TweenBoatBack:Pause()
-						getgenv().TweenBoatBack:Cancel()
-					end
-					wait(0.5)
-					g.VehicleSeat.CFrame = g.VehicleSeat.CFrame * CFrame.new(0, s(g.VehicleSeat.Position.Y, 500), 0)
-					wait(0.5)
-					J = true
-				elseif J and not DetectSeaEventDodge(true) then
-					y, P =
-						CFrame.new(-118834.515625, 160, -78.9505844116211) * CFrame.new(0, 0, 99999999),
-						CFrame.new(-32975.9921875, 160, 25963.7109375)
-					if getgenv().TweenBoat then
-						getgenv().TweenBoat:Pause()
-						getgenv().TweenBoat:Cancel()
-					end
-					if getgenv().TweenBoatBack then
-						getgenv().TweenBoatBack:Pause()
-						getgenv().TweenBoatBack:Cancel()
-					end
-					wait(0.5)
-					g.VehicleSeat.CFrame = g.VehicleSeat.CFrame * CFrame.new(0, s(g.VehicleSeat.Position.Y, 160), 0)
-					wait(0.5)
-					J = false
 				end
 				if Settings["Will Back When over 10km"] then
 					Y = (function() if DistanceFindLeviathan() >= 10000 then return true else return (function() if DistanceFindLeviathan() <= 4800 then return false else return Y end end)() end end)()
@@ -22252,7 +22479,6 @@ function AutoFindLeviathan()
 				getgenv().TweenBoatBack:Pause()
 				getgenv().TweenBoatBack:Cancel()
 			end
-			g.VehicleSeat.CFrame = CFrame.new(g.VehicleSeat.Position.X, H, g.VehicleSeat.Position.Z)
 		elseif I and Settings["Auto Buy Boat Beast Hunter"] then
 			if not t.Character.Humanoid.Sit then
 				toTarget(I.VehicleSeat.CFrame)
@@ -22413,7 +22639,7 @@ function checkboatMulti()
 	if y then
 		I, g, s = next, y:GetChildren()
 		for _, _ in I, g, s do
-			if _.Name == "Cannon" and not _.Seat:FindFirstChild("SeatWeld") then
+			if _.Name == "Cannon" and not (_.Seat:FindFirstChild("SeatWeld") or _.Seat:FindFirstChild("ServerSeatWeld")) then
 				return _
 			end
 		end
@@ -22742,21 +22968,29 @@ function DriveBoatToTiki()
 			end
 			l = b(X, I)
 			if (X.PrimaryPart.Position - I).Magnitude < 10 then
-				X.PrimaryPart.ThrottleFloat = 0
-				X.PrimaryPart.Throttle = 0
+				if X.PrimaryPart:IsA("VehicleSeat") then
+					X.PrimaryPart.ThrottleFloat = 0
+					X.PrimaryPart.Throttle = 0
+				end
 				break
 			end
 			spawn(function()
-				X.VehicleSeat.MaxSpeed = Settings["Speed Boat Auto Drive"] or 300
+				if X.VehicleSeat:IsA("VehicleSeat") then
+					X.VehicleSeat.MaxSpeed = Settings["Speed Boat Auto Drive"] or 300
+				end
 				NoclipBoat(X)
 			end)
 			if math.abs(l) > 5 then
 				s(X, I)
-				X.PrimaryPart.ThrottleFloat = 0
-				X.PrimaryPart.Throttle = 0
+				if X.PrimaryPart:IsA("VehicleSeat") then
+					X.PrimaryPart.ThrottleFloat = 0
+					X.PrimaryPart.Throttle = 0
+				end
 			else
-				X.PrimaryPart.ThrottleFloat = 1
-				X.PrimaryPart.Throttle = 1
+				if X.PrimaryPart:IsA("VehicleSeat") then
+					X.PrimaryPart.ThrottleFloat = 1
+					X.PrimaryPart.Throttle = 1
+				end
 			end
 		end
 	end
@@ -22770,21 +23004,29 @@ function DriveBoatToHydra()
 			end
 			X = b(g, l)
 			if (g.PrimaryPart.Position - l).Magnitude < 10 then
-				g.PrimaryPart.ThrottleFloat = 0
-				g.PrimaryPart.Throttle = 0
+				if g.PrimaryPart:IsA("VehicleSeat") then
+					g.PrimaryPart.ThrottleFloat = 0
+					g.PrimaryPart.Throttle = 0
+				end
 				break
 			end
 			spawn(function()
-				g.VehicleSeat.MaxSpeed = Settings["Speed Boat Auto Drive"] or 300
+				if g.VehicleSeat:IsA("VehicleSeat") then
+					g.VehicleSeat.MaxSpeed = Settings["Speed Boat Auto Drive"] or 300
+				end
 				NoclipBoat(g)
 			end)
 			if math.abs(X) > 5 then
 				s(g, l)
-				g.PrimaryPart.ThrottleFloat = 0
-				g.PrimaryPart.Throttle = 0
+				if g.PrimaryPart:IsA("VehicleSeat") then
+					g.PrimaryPart.ThrottleFloat = 0
+					g.PrimaryPart.Throttle = 0
+				end
 			else
-				g.PrimaryPart.ThrottleFloat = 1
-				g.PrimaryPart.Throttle = 1
+				if g.PrimaryPart:IsA("VehicleSeat") then
+					g.PrimaryPart.ThrottleFloat = 1
+					g.PrimaryPart.Throttle = 1
+				end
 			end
 		end
 	end
@@ -22879,17 +23121,18 @@ function ShootHeartLeviathan()
 				math.rad
 			local I = g * l(0, 6.283185307179586, 0)
 			if (I.Position - b.VehicleSeat.Position).Magnitude > 5 then
-				if t.Character.Humanoid.SeatPart and t.Character.Humanoid.SeatPart.Name == "VehicleSeat" then
-					l = TweenInfo.new((I.Position - b.VehicleSeat.Position).Magnitude / 150, Enum.EasingStyle.Quad)
-					g = X:Create(b.VehicleSeat, l, { CFrame = I })
-					g:Play()
-					g.Completed:wait()
+				if t.Character.Humanoid.Sit then
+					g = manageTween(b.VehicleSeat, I, 150, "TweenBoat")
+					while g and g.PlaybackState == Enum.PlaybackState.Playing do
+						g.LastRequest = tick()
+						task.wait(0.5)
+					end
 					wait(1)
 					s(b, workspace.Map:FindFirstChild("FrozenHeart").Inside.Position)
 				else
 					toTarget(b.VehicleSeat.CFrame)
 				end
-			elseif t.Character.Humanoid.SeatPart and t.Character.Humanoid.SeatPart.Parent.Name == "Harpoon" then
+			elseif GetSeatPart(t.Character.Humanoid) and GetSeatPart(t.Character.Humanoid).Parent.Name == "Harpoon" then
 				local s = {
 					[1] = "FireHarpoon",
 					[2] = 0.7853981633974483,
@@ -23304,26 +23547,16 @@ BoatSettingSection.CreateToggle({ Title = "Fly Boat", Desc = nil, Default = Sett
 	SaveSettings("Fly Boat", s)
 end)
 R = Settings["Value Speed Fly Boat"]
+BoatSettingSection.CreateToggle(
+	{ Title = "Show Boat Lidar", Desc = nil, Default = Settings["Show Boat Lidar"] ~= false },
+	function(b)
+		SaveSettings("Show Boat Lidar", b)
+	end
+)
 BoatSettingSection.CreateSlider(
 	{ Title = "Value Speed Boat", Min = 0, Max = 500, Default = Settings["Value Speed Boat"] or 200, Precise = true },
 	function(b)
 		SaveSettings("Value Speed Boat", b)
-	end
-)
-BoatSettingSection.CreateSlider(
-	{
-		Title = "Value Speed Tween Boat",
-		Min = 50,
-		Max = 2000,
-		Default = tonumber(Settings["Value Speed Tween Boat"]) or 280,
-		Precise = true,
-	},
-	function(b)
-		SaveSettings("Value Speed Tween Boat", b)
-		local s = getgenv().TweenBoat
-		if s and s.Speed then
-			s.Speed = math.max(tonumber(b) or 280, 1)
-		end
 	end
 )
 BoatSettingSection.CreateSlider(
@@ -23342,7 +23575,7 @@ function checkSpeedboat()
 	local b, s = tonumber(Settings["Value Speed Boat"]) or 200, checkboat()
 	if s then
 		local X = s:FindFirstChild("VehicleSeat")
-		if X and X.MaxSpeed + 1 < b then
+		if X and X:IsA("VehicleSeat") and X.MaxSpeed + 1 < b then
 			return s
 		end
 	end
