@@ -8044,7 +8044,8 @@ do
 			return m.Engine
 		end
 		if m:FindFirstChild("HealthBBG") then
-			return m:FindFirstChild("HumanoidRootPart")
+			-- Sea Beast co the khong co HumanoidRootPart truc tiep
+			return SeaBeastRoot(m)
 		end
 	end
 	getgenv().GetShootGunTarget = function(range)
@@ -9928,9 +9929,10 @@ function CheckCDSkillTransformation(V, H)
 				F.Name ~= "Template"
 					and not string.find(F.Title.Text, "Transformation")
 					and H[F.Name]
-					and F.Title.TextColor3 == Color3.new(1, 1, 1)
-					and F.Cooldown.Size == UDim2.new(0, 0, 1, -1)
-				or F.Cooldown.Size == UDim2.new(1, 0, 1, -1)
+					and (
+						F.Title.TextColor3 == Color3.new(1, 1, 1) and F.Cooldown.Size == UDim2.new(0, 0, 1, -1)
+						or F.Cooldown.Size == UDim2.new(1, 0, 1, -1)
+					)
 			then
 				return F, Settings["Skill " .. F.Name .. " " .. V.ToolTip]
 			end
@@ -13093,7 +13095,7 @@ StatusHiddenBoss = HiddenEventSection.CreateLabel({ Title = "Title Awakened Boss
 			task.wait(arg.HoldDuration + 0.15)
 			arg:InputHoldEnd()
 		end) and fireproximityprompt then
-			pcall(fireproximityprompt, arg, arg.HoldDuration + 0.35)
+			pcall(fireproximityprompt, arg)
 		end
 	end
 	FindTaggedPartIn = function(arg)
@@ -17770,11 +17772,12 @@ function TeleportSeaEvents(V)
 	local root = V.Name == "SeaBeast1" and SeaBeastRoot(V)
 	if root then
 		local pos = root.Position
+		-- thap hon ban cu 50 (200 -> 150, 140 -> 90), khong bao gio xuong duoi Y 30
+		local farmY = 90
 		if math.abs(pos.Y + 60) <= 175 then
-			toTarget(CFrame.new(pos) * CFrame.new(0, 200 + PosDodgeskill, fruitY and 0 or 50), true)
-		else
-			toTarget(CFrame.new(pos.X, 140, pos.Z), true)
+			farmY = math.max(pos.Y + 150, 30)
 		end
+		toTarget(CFrame.new(pos.X, farmY + PosDodgeskill, pos.Z + (fruitY and 0 or 50)), true)
 	else
 		local y = V.Name
 		local P = (fruitY and 20 or ((y == "Terrorshark") and 60 or 20))
@@ -20601,6 +20604,55 @@ SettingSeaEventSection.CreateToggle(
 		SaveSettings("Tween Until Have Sea Event", l)
 	end
 )
+-- gioi han quay lai: vong tron tam = cho mua thuyen, di qua diem (-20548, Y, 62939)
+TopiSeaLimit = { Center = Vector3.new(-16204.08, 0, 479.23) }
+TopiSeaLimit.Radius = (Vector3.new(-20548, 0, 62939) - TopiSeaLimit.Center).Magnitude -- ~62611 stud
+function TopiSeaLimit.Check(returning)
+	local char = game:GetService("Players").LocalPlayer.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not hrp then
+		return returning
+	end
+	local c = TopiSeaLimit.Center
+	local d = Vector3.new(hrp.Position.X - c.X, 0, hrp.Position.Z - c.Z).Magnitude
+	if d >= TopiSeaLimit.Radius then
+		return true
+	elseif d <= TopiSeaLimit.Radius * 0.52 then -- quay ve toi day thi di tiep
+		return false
+	end
+	return returning
+end
+task.spawn(function()
+	local folder
+	while task.wait(1) do
+		local show = Settings["Will Back When over 10km"] and game.PlaceId == getgenv().CheckPlaceId
+		if show and (not folder or not folder.Parent) then
+			folder = Instance.new("Folder")
+			folder.Name = "TopiSeaLimitCircle"
+			local segments = 360
+			local c, r = TopiSeaLimit.Center, TopiSeaLimit.Radius
+			local function point(i)
+				local a = math.rad(i * 360 / segments)
+				return Vector3.new(c.X + math.cos(a) * r, 60, c.Z + math.sin(a) * r)
+			end
+			for i = 1, segments do
+				local a, b = point(i - 1), point(i)
+				local part = Instance.new("Part")
+				part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery = true, false, false, false
+				part.CastShadow = false
+				part.Material = Enum.Material.Neon
+				part.Color = Color3.fromRGB(255, 200, 0)
+				part.Size = Vector3.new(15, 15, (b - a).Magnitude)
+				part.CFrame = CFrame.lookAt(a:Lerp(b, 0.5), b)
+				part.Parent = folder
+			end
+			folder.Parent = workspace.CurrentCamera
+		elseif not show and folder then
+			folder:Destroy()
+			folder = nil
+		end
+	end
+end)
 SettingSeaEventSection.CreateToggle(
 	{ Title = "Will Back When over 10km", Desc = nil, Default = Settings["Will Back When over 10km"] or false },
 	function(l)
@@ -20883,6 +20935,10 @@ function manageTween(J, F, q, c, lvl)
 		look = Vector3.new(look.X, 0, look.Z).Unit
 		local side = Vector3.new(-look.Z, 0, look.X)
 		local front = RANGE -- vat can gan nhat trong lan chay phia truoc
+		local boxCF, boxSize = boat:GetBoundingBox()
+		local hullW, hullL = math.min(boxSize.X, boxSize.Z) / 2, math.max(boxSize.X, boxSize.Z) / 2
+		-- khoang cach nho nhat tu vo thuyen toi vat can: mui / duoi / trai / phai
+		local clear = { front = RANGE, rear = RANGE, left = RANGE, right = RANGE }
 		local draw = ensureFolder()
 		for i = 1, RAYS do
 			local angle = math.rad((i - 1) * 360 / RAYS)
@@ -20900,6 +20956,17 @@ function manageTween(J, F, q, c, lvl)
 			end
 			if best then
 				addObstacle(best, MEMORY)
+				local off = best - boxCF.Position
+				local x, z = off:Dot(side), off:Dot(look)
+				local dx, dz = math.max(math.abs(x) - hullW, 0), math.max(math.abs(z) - hullL, 0)
+				local gap = math.sqrt(dx * dx + dz * dz)
+				local zone
+				if dz > 0 and dz >= dx then
+					zone = z > 0 and "front" or "rear"
+				else
+					zone = x > 0 and "right" or "left"
+				end
+				clear[zone] = math.min(clear[zone], gap)
 				local rel = best - J.Position
 				local ahead = rel:Dot(look)
 				if ahead > 0 and math.abs(rel:Dot(side)) <= halfWidth + 6 then
@@ -20914,11 +20981,11 @@ function manageTween(J, F, q, c, lvl)
 				end
 				part.Color = best and Color3.fromRGB(255, 30, 30) or Color3.fromRGB(60, 255, 90)
 				part.Transparency = best and 0.2 or 0.88
-				local from = Vector3.new(J.Position.X, waterY + 3, J.Position.Z)
+				local from = Vector3.new(J.Position.X, waterY + 30, J.Position.Z) -- chi de hien thi, khong doi tam quet
 				setLine(part, from, from + dir * bestDistance)
 			end
 		end
-		return front
+		return front, clear
 	end
 
 	-- ===== tim duong (A*) =====
@@ -21092,7 +21159,8 @@ function manageTween(J, F, q, c, lvl)
 			local halfWidth = math.clamp(math.min(size.X, size.Z) / 2, 8, 30)
 			local halfLength = math.max(size.X, size.Z) / 2
 			local danger = math.clamp(halfLength + 20, 40, 80)
-			inflate = math.max(1, math.ceil((halfWidth + 8) / CELL))
+			inflate = math.max(2, math.ceil((halfWidth + 25) / CELL))
+			local SAFE = 35 -- khoang ho toi thieu giua vo thuyen va da
 			local waterY = waterHeight()
 			local checkAt, checkPos = tick() + 3, J.Position
 			local backUntil, backSide = 0, 1
@@ -21115,8 +21183,21 @@ function manageTween(J, F, q, c, lvl)
 				elseif offset.Magnitude <= ARRIVE then
 					finish(Enum.PlaybackState.Completed)
 				else
-					local front = scan(waterY, halfWidth)
-					local path = planPath(F.Position)
+					local front, clear = scan(waterY, halfWidth)
+					-- thuyen chay cang nhanh thi phanh cang som
+					local speed = J.AssemblyLinearVelocity.Magnitude
+					local brake = halfLength + SAFE + math.min(speed, 150)
+					-- con o gan cho mua thuyen thi lai ra diem thoat truoc roi moi di tiep (tranh ket)
+					local goal = F.Position
+					if
+						game.PlaceId == getgenv().CheckPlaceId
+						and J.Position.X < -15612
+						and flatDist(J.Position, TIKI_POS) < 800
+						and flatDist(F.Position, TIKI_POS) > 800
+					then
+						goal = Vector3.new(-15552, J.Position.Y, 474)
+					end
+					local path = planPath(goal)
 					drawPath(path, waterY)
 
 					local look = J.CFrame.LookVector
@@ -21127,14 +21208,31 @@ function manageTween(J, F, q, c, lvl)
 					-- goc duong = can queo phai
 					local angle = math.deg(math.atan2(-look:Cross(want).Y, look:Dot(want)))
 
-					if tick() < backUntil then
-						press(false, true, backSide < 0, backSide > 0) -- lui: S+A quay mui sang trai, S+D sang phai
-						checkAt, checkPos = tick() + 3, J.Position
-					elseif front < danger and math.abs(angle) < 100 then
+					-- sat hai ben thi be lai ra xa truoc, bo qua duong da ve
+					local turnLeft, turnRight = angle < -8, angle > 8
+					if clear.right < SAFE and clear.right <= clear.left then
+						turnLeft, turnRight = true, false
+					elseif clear.left < SAFE then
+						turnLeft, turnRight = false, true
+					end
+
+					if clear.front < SAFE or (front < brake and math.abs(angle) < 100) then
+						-- phia truoc co da: lui neu duoi con trong, khong thi dung yen
 						backSide = angle >= 0 and 1 or -1
-						backUntil = tick() + 2
+						if clear.rear >= SAFE then
+							backUntil = tick() + 1
+							press(false, true, backSide < 0, backSide > 0) -- lui: S+A quay mui sang trai, S+D sang phai
+						else
+							backUntil = 0
+							press(false, false, turnLeft, turnRight)
+						end
+						checkAt, checkPos = tick() + 3, J.Position
+					elseif tick() < backUntil and clear.rear >= SAFE then
+						press(false, true, backSide < 0, backSide > 0)
+						checkAt, checkPos = tick() + 3, J.Position
 					else
-						press(true, false, angle < -8, angle > 8)
+						backUntil = 0
+						press(true, false, turnLeft, turnRight)
 						if tick() >= checkAt then
 							if (J.Position - checkPos).Magnitude < 8 then
 								warn("[BoatDrive] Thuyen bi ket -> lui va tim duong khac")
@@ -21147,7 +21245,7 @@ function manageTween(J, F, q, c, lvl)
 						end
 					end
 				end
-				task.wait(0.2)
+				task.wait(0.1)
 			end
 		end)
 		if not ok then
@@ -21742,7 +21840,10 @@ function AutoUseSkillSeabeast(b)
 	Y = (function() if X and (CheckCDSkillTransformation(X, Settings["Select Skills " .. X.ToolTip])) then return (CheckCDSkillTransformation(X, Settings["Select Skills " .. X.ToolTip])) else return (function() if l and (CheckCDSkillTransformation(l, Settings["Select Skills " .. l.ToolTip])) then return (CheckCDSkillTransformation(l, Settings["Select Skills " .. l.ToolTip])) else return (function() if P and (CheckCDSkillTransformation(P, Settings["Select Skills " .. P.ToolTip])) then return (CheckCDSkillTransformation(P, Settings["Select Skills " .. P.ToolTip])) else return (function() if _ and (CheckCDSkillTransformation(_, Settings["Select Skills " .. _.ToolTip])) then return (CheckCDSkillTransformation(_, Settings["Select Skills " .. _.ToolTip])) else return nil end end)() end end)() end end)() end end)()
 	if Y then
 		X = Y.Parent.Name
-		equiptool(X)
+		if not t.Character:FindFirstChild(X) then
+			equiptool(X)
+			task.wait(0.2)
+		end
 		if t.Character:FindFirstChild(X) then
 			game:GetService("VirtualInputManager"):SendKeyEvent(true, Y.Name, false, game)
 			if Settings["Use skill fast dont hold"] then
@@ -21829,8 +21930,14 @@ function AutoSeabeast()
 						getgenv().UseFruitM1(b)
 					end
 				else
-					UsedualFlock()
+					if not t.Character:FindFirstChildOfClass("Tool") then
+						UsedualFlock()
+					end
 					ClickM1(b, true)
+					local hrp = b:FindFirstChild("HumanoidRootPart")
+					if hrp and t:DistanceFromCharacter(hrp.Position) < 400 then
+						AutoUseSkillSeabeast()
+					end
 				end
 			else
 				local X = b.Name == "SeaBeast1" and SeaBeastRoot(b)
@@ -22049,12 +22156,12 @@ ToggleFindMirage = FarmingSeaEventSection.CreateToggle(
 							local Y, H, Z =
 								CFrame.new(-118834.515625, 160, -78.9505844116211) * CFrame.new(0, 0, 99999999),
 								CFrame.new(-32975.9921875, 160, 25963.7109375),
-								(function() if Settings["Will Back When over 10km"] then return (function() if DistanceFindLeviathan() >= 12000 then return true else return (function() if DistanceFindLeviathan() <= 4800 then return false else return false end end)() end end)() else return false end end)()
+								Settings["Will Back When over 10km"] and TopiSeaLimit.Check(false) or false
 							repeat
 								task.wait(0.5)
 								NoclipBoat(P)
 								if Settings["Will Back When over 10km"] then
-									Z = (function() if DistanceFindLeviathan() >= 10000 then return true else return (function() if DistanceFindLeviathan() <= 4800 then return false else return Z end end)() end end)()
+									Z = TopiSeaLimit.Check(Z)
 									if Z then
 										manageTween(P.VehicleSeat, H, 350, "TweenBoatBack")
 									end
@@ -22376,24 +22483,9 @@ local function s(g, I)
 end
 function DetectSeaEventDodge(g)
 	if g then
-		local I, y, P = next, game:GetService("Workspace").SeaBeasts:GetChildren()
-		for Y, Y in I, y, P do
-			if Y.Name == "SeaBeast1" and (Y:FindFirstChild("HumanoidRootPart")) and (Y:FindFirstChild("HealthBBG")) then
-				local I, y = Y.HealthBBG.Frame.TextLabel.Text:gsub("/%d+,%d+", ""), Y.HealthBBG.Frame.TextLabel.Text
-				if
-					tonumber(
-							(
-								((function() if string.find(I, ",") then return (y:gsub("%d+,%d+/", "")) else return (y:gsub("%d+/", "")) end end)()):gsub(
-									",",
-									""
-								)
-							)
-						)
-						>= 90000
-					and t:DistanceFromCharacter(Y.HumanoidRootPart.Position) < 2000
-				then
-					return Y
-				end
+		for _, v in ipairs(workspace.SeaBeasts:GetChildren()) do
+			if SeaBeastQualified(v) then
+				return v
 			end
 		end
 	end
@@ -22453,7 +22545,7 @@ function AutoFindLeviathan()
 			local y, P, Y, H, Z =
 				CFrame.new(-118834.515625, 160, -78.9505844116211) * CFrame.new(0, 0, 99999999),
 				CFrame.new(-32975.9921875, 160, 25963.7109375),
-				(function() if Settings["Will Back When over 10km"] then return (function() if DistanceFindLeviathan() >= 12000 then return true else return (function() if DistanceFindLeviathan() <= 4800 then return false else return false end end)() end end)() else return false end end)(),
+				Settings["Will Back When over 10km"] and TopiSeaLimit.Check(false) or false,
 				g.VehicleSeat.Position.Y,
 				g.VehicleSeat.BodyVelocity.MaxForce
 			wait(0.5)
@@ -22473,7 +22565,7 @@ function AutoFindLeviathan()
 					end
 				end
 				if Settings["Will Back When over 10km"] then
-					Y = (function() if DistanceFindLeviathan() >= 10000 then return true else return (function() if DistanceFindLeviathan() <= 4800 then return false else return Y end end)() end end)()
+					Y = TopiSeaLimit.Check(Y)
 					if Y then
 						manageTween(g.VehicleSeat, P, 350, "TweenBoatBack")
 					end
@@ -22561,8 +22653,14 @@ function DestroyIDK()
 							getgenv().UseFruitM1(s)
 						end
 					else
-						UsedualFlock()
+						if not t.Character:FindFirstChildOfClass("Tool") then
+							UsedualFlock()
+						end
 						ClickM1(s, true)
+						local hrp = s:FindFirstChild("HumanoidRootPart")
+						if hrp and t:DistanceFromCharacter(hrp.Position) < 400 then
+							AutoUseSkillSeabeast()
+						end
 					end
 				else
 					local g = s.Name == "SeaBeast1" and SeaBeastRoot(s)
@@ -23768,7 +23866,7 @@ function AutoUpgradeRaceDraco()
 			if b then
 				toTarget(b.PrimaryPart.CFrame)
 				if t:DistanceFromCharacter(b.PrimaryPart.Position) < 8 then
-					fireproximityprompt(b.ProximityPrompt, 1)
+					fireproximityprompt(b.ProximityPrompt)
 				end
 			else
 				local b = DetectMob("Forest Pirate")
@@ -24564,8 +24662,7 @@ function FullyDraco()
 							t:DistanceFromCharacter(workspace.Map.PrehistoricIsland.Core.ActivationPrompt.Position) < 8
 						then
 							fireproximityprompt(
-								workspace.Map.PrehistoricIsland.Core.ActivationPrompt.ProximityPrompt,
-								1
+								workspace.Map.PrehistoricIsland.Core.ActivationPrompt.ProximityPrompt
 							)
 							wait(3)
 						end
@@ -24897,17 +24994,9 @@ function AutoMinkV2()
 	end
 end
 function DetectSeabeast()
-	local g, R, m = next, game:GetService("Workspace").SeaBeasts:GetChildren()
-	for l, l in g, R, m do
-		if l.Name == "SeaBeast1" then
-			local g, R = l.HealthBBG.Frame.TextLabel.Text:gsub("/%d+,%d+", ""), l.HealthBBG.Frame.TextLabel.Text
-			if
-				tonumber(
-					(((function() if string.find(g, ",") then return (R:gsub("%d+,%d+/", "")) else return (R:gsub("%d+/", "")) end end)()):gsub(",", ""))
-				) >= 90000
-			then
-				return l
-			end
+	for _, v in ipairs(workspace.SeaBeasts:GetChildren()) do
+		if v.Name == "SeaBeast1" and SeaBeastRoot(v) and not SeaBeastDead(v) then
+			return v
 		end
 	end
 	return false
@@ -24934,12 +25023,14 @@ function AutoFishV2()
 		repeat
 			task.wait()
 			TeleportSeaEvents(g)
-			local R = g:FindFirstChild("HumanoidRootPart")
-			getgenv().AimPos = CFrame.new(R.Position.X, 40, R.Position.Z)
-			if t:DistanceFromCharacter(R.Position) < 400 then
-				AutoAllSkill()
+			local R = SeaBeastRoot(g)
+			if R then
+				getgenv().AimPos = CFrame.new(R.Position.X, 40, R.Position.Z)
+				if t:DistanceFromCharacter(R.Position) < 400 then
+					AutoAllSkill()
+				end
 			end
-		until not g or not g.Parent or g.Health.Value <= 0 or not Settings["Auto Upgrade Race V2-V3"]
+		until not g or not g.Parent or SeaBeastDead(g) or g:FindFirstChild("Health") and g.Health.Value <= 0 or not Settings["Auto Upgrade Race V2-V3"]
 	end
 end
 function CheckRace()
@@ -25807,7 +25898,7 @@ function PullLeverV4()
 			if (t.Character.HumanoidRootPart.Position - l.Lever.Part.Position).Magnitude > 10 then
 				toTarget(l.Lever.Part.CFrame)
 			else
-				fireproximityprompt(l.Lever.Prompt.ProximityPrompt, 1)
+				fireproximityprompt(l.Lever.Prompt.ProximityPrompt)
 			end
 		else
 			A.CreateNoti({ Title = "TopiHub", Desc = "Done Pull Lever", ShowTime = 5 })
@@ -26170,12 +26261,9 @@ function GetSeaBeastTrial()
 	if g then
 		local R, m, l = next, game:GetService("Workspace").SeaBeasts:GetChildren()
 		for S, S in R, m, l do
-			if
-				string.find(S.Name, "SeaBeast")
-				and (S:FindFirstChild("HumanoidRootPart"))
-				and (S.HumanoidRootPart.Position - g.Position).Magnitude <= 1500
-			then
-				if S.Health.Value > 0 then
+			local root = string.find(S.Name, "SeaBeast") and SeaBeastRoot(S)
+			if root and (root.Position - g.Position).Magnitude <= 1500 then
+				if not SeaBeastDead(S) and not (S:FindFirstChild("Health") and S.Health.Value <= 0) then
 					return S
 				end
 			end
@@ -26185,12 +26273,15 @@ end
 getgenv().TrialDone = false
 getgenv().KillAuraDone = false
 function TeleportSeabeast2(g)
-	if
-		(Vector3.new(0, g:FindFirstChild("HumanoidRootPart").Position.Y, 0) - Vector3.new(0, -60, 0)).Magnitude <= 175
-	then
-		toTarget(g.HumanoidRootPart.CFrame * CFrame.new(0, 200, 50))
+	local root = SeaBeastRoot(g)
+	if not root then
+		return
+	end
+	local pos = root.Position
+	if math.abs(pos.Y + 60) <= 175 then
+		toTarget(CFrame.new(pos) * CFrame.new(0, 200, 50))
 	else
-		toTarget(CFrame.new(g.HumanoidRootPart.Position.X, 140, g.HumanoidRootPart.Position.Z))
+		toTarget(CFrame.new(pos.X, 140, pos.Z))
 	end
 end
 function DetectPlayerKillName()
@@ -26346,16 +26437,19 @@ function AutoTrialV4()
 					repeat
 						task.wait()
 						if m then
-							local l = m:FindFirstChild("HumanoidRootPart")
-							getgenv().AimPos = CFrame.new(l.Position.X, 40, l.Position.Z)
-							TeleportSeabeast2(m)
-							if t:DistanceFromCharacter(l.Position) < 400 then
-								AutoAllSkill()
+							local l = SeaBeastRoot(m)
+							if l then
+								getgenv().AimPos = CFrame.new(l.Position.X, 40, l.Position.Z)
+								TeleportSeabeast2(m)
+								if t:DistanceFromCharacter(l.Position) < 400 then
+									AutoAllSkill()
+								end
 							end
 						end
 					until not m
 						or not m.Parent
-						or m.Health.Value == 0
+						or SeaBeastDead(m)
+						or m:FindFirstChild("Health") and m.Health.Value <= 0
 						or not game:GetService("Players").LocalPlayer.PlayerGui.Main.TopHUDList.RaidTimer.Visible
 						or workspace.Map:FindFirstChild("Temple of Time") and workspace.Map["Temple of Time"].FFABorder.Forcefield.Transparency == 0
 						or t:DistanceFromCharacter(
@@ -27198,12 +27292,10 @@ function Questgood5()
 						toTarget(game:GetService("Workspace").Map.HeavenlyDimension["Torch" .. g].CFrame)
 					else
 						fireproximityprompt(
-							game:GetService("Workspace").Map.HeavenlyDimension["Torch" .. g].ProximityPrompt,
-							0
+							game:GetService("Workspace").Map.HeavenlyDimension["Torch" .. g].ProximityPrompt
 						)
 						fireproximityprompt(
-							game:GetService("Workspace").Map.HeavenlyDimension["Torch" .. g].ProximityPrompt,
-							1
+							game:GetService("Workspace").Map.HeavenlyDimension["Torch" .. g].ProximityPrompt
 						)
 					end
 				until DetectMobCDK()
@@ -27414,12 +27506,10 @@ function QuestEvil5()
 						toTarget(game:GetService("Workspace").Map.HellDimension["Torch" .. g].CFrame)
 					else
 						fireproximityprompt(
-							game:GetService("Workspace").Map.HellDimension["Torch" .. g].ProximityPrompt,
-							0
+							game:GetService("Workspace").Map.HellDimension["Torch" .. g].ProximityPrompt
 						)
 						fireproximityprompt(
-							game:GetService("Workspace").Map.HellDimension["Torch" .. g].ProximityPrompt,
-							1
+							game:GetService("Workspace").Map.HellDimension["Torch" .. g].ProximityPrompt
 						)
 					end
 				until DetectMobCDK()
@@ -28905,12 +28995,12 @@ function AutoFindPrehistoric()
 			local f, R, m =
 				CFrame.new(-118834.515625, 160, -78.9505844116211) * CFrame.new(0, 0, 99999999),
 				CFrame.new(-32975.9921875, 160, 25963.7109375),
-				(function() if Settings["Will Back When over 10km"] then return (function() if DistanceFindLeviathan() >= 12000 then return true else return (function() if DistanceFindLeviathan() <= 4800 then return false else return false end end)() end end)() else return false end end)()
+				Settings["Will Back When over 10km"] and TopiSeaLimit.Check(false) or false
 			repeat
 				task.wait(0.5)
 				NoclipBoat(g)
 				if Settings["Will Back When over 10km"] then
-					m = (function() if DistanceFindLeviathan() >= 10000 then return true else return (function() if DistanceFindLeviathan() <= 4800 then return false else return m end end)() end end)()
+					m = TopiSeaLimit.Check(m)
 					if m then
 						manageTween(g.VehicleSeat, R, 350, "TweenBoatBack")
 					end
@@ -28999,7 +29089,7 @@ function AutoAttackVolcano()
 			then
 				toTarget(workspace.Map.PrehistoricIsland.Core.ActivationPrompt.CFrame)
 				if t:DistanceFromCharacter(workspace.Map.PrehistoricIsland.Core.ActivationPrompt.Position) < 8 then
-					fireproximityprompt(workspace.Map.PrehistoricIsland.Core.ActivationPrompt.ProximityPrompt, 1)
+					fireproximityprompt(workspace.Map.PrehistoricIsland.Core.ActivationPrompt.ProximityPrompt)
 					wait(3)
 				end
 				return
@@ -29511,7 +29601,7 @@ function FullyEventVolcano()
 			then
 				toTarget(workspace.Map.PrehistoricIsland.Core.ActivationPrompt.CFrame)
 				if t:DistanceFromCharacter(workspace.Map.PrehistoricIsland.Core.ActivationPrompt.Position) < 8 then
-					fireproximityprompt(workspace.Map.PrehistoricIsland.Core.ActivationPrompt.ProximityPrompt, 1)
+					fireproximityprompt(workspace.Map.PrehistoricIsland.Core.ActivationPrompt.ProximityPrompt)
 					wait(3)
 				end
 				return
