@@ -18401,7 +18401,7 @@ function TeleportSeaEvents(V)
 	end
 	local fruitY = Settings["Use Click M1 Fruit For Sea Event"] or TRexAuraOn()
 	if V:FindFirstChild("Engine") and (V:FindFirstChild("Health")) and V.Health.Value > 0 then
-		local y = fruitY and -25 or -15
+		local y = fruitY and 10 or -15
 		toTarget(V.Engine.CFrame * CFrame.new(0, y, 0))
 		return
 	end
@@ -18412,10 +18412,14 @@ function TeleportSeaEvents(V)
 		if math.abs(pos.Y + 60) <= 175 then
 			farmY = math.max(pos.Y + 150, 30)
 		end
+		if fruitY then
+			-- M1 fruit: Y mob + 10, khong thap hon 10 de khong roi xuong nuoc
+			farmY = math.max(pos.Y + 10, 10)
+		end
 		toTarget(CFrame.new(pos.X, farmY + PosDodgeskill, pos.Z + (fruitY and 0 or 50)), true)
 	else
 		local y = V.Name
-		local P = (fruitY and 20 or ((y == "Terrorshark") and 60 or 20))
+		local P = (fruitY and 10 or ((y == "Terrorshark") and 60 or 20))
 		if y == "Terrorshark" and Settings["Use Dragonstorm For Sea Event"] and not TRexAuraOn() then
 			P = 200
 		end
@@ -20501,7 +20505,7 @@ SettingSeaEventSection.CreateDropdown(
 SettingSeaEventSection.CreateDropdown(
 	{
 		Title = "Select Boat",
-		List = { "Beast Hunter", "Guardian", "Lantern", "Seleigh", "Brigade", "GrandBrigade" },
+		List = { "Beast Hunter", "Guardian", "Lantern", "Sleigh", "Brigade", "GrandBrigade" },
 		Search = true,
 		Selected = false,
 		Default = Settings["Select Boat"] or nil,
@@ -20903,7 +20907,7 @@ function manageTween(J, F, q, c, lvl)
 	params.RespectCanCollide = true
 
 	local RAYS = 144
-	local RANGE = 800
+	local RANGE = 400
 	local SCAN_MIN_Y, SCAN_MAX_Y, SCAN_STEP = 0, 100, 10
 	local CELL = 20
 	local HORIZON = 400
@@ -21557,6 +21561,7 @@ function BuyBoatAndTeleBoat(P)
 			toTarget(H)
 		else
 			local H = Settings["Select Boat"]
+			if H == "Seleigh" then H = "Sleigh" end
 			if not H then
 				WarnOnce("SelectBoat", "Chon thuyen o Sea Event > Select Boat truoc da.")
 				return
@@ -22034,7 +22039,7 @@ function AutoSeabeast()
 				elseif Settings["Use Click M1 Fruit For Sea Event"] then
 					equiptool(NameWeapon("Blox Fruit"))
 					local X = NameWeapon("Blox Fruit")
-					if t.Character:FindFirstChild(X) and (t.Character[X]:FindFirstChild("LeftClickRemote")) then
+					if t.Character:FindFirstChild(X) then
 						getgenv().UseFruitM1(b)
 					end
 				else
@@ -22105,15 +22110,22 @@ function AutoSeabeast()
 					elseif Settings["Use Click M1 Fruit For Sea Event"] then
 						equiptool(NameWeapon("Blox Fruit"))
 						local l = NameWeapon("Blox Fruit")
-						if t.Character:FindFirstChild(l) and (t.Character[l]:FindFirstChild("LeftClickRemote")) then
+						if t.Character:FindFirstChild(l) then
 							if b.Name == "SeaBeast1" then
 								getgenv().UseFruitM1(b)
 							else
 								getgenv().UseFruitM1Boat(X.CFrame * CFrame.new(0, -35, 0))
 							end
 						end
-					elseif t:DistanceFromCharacter(X.Position) < 400 then
-						AutoUseSkillSeabeast()
+					else
+						-- khong bat toggle nao van danh Sea Beast bang M1 fruit
+						if b.Name == "SeaBeast1" then
+							equiptool(NameWeapon("Blox Fruit"))
+							getgenv().UseFruitM1(b)
+						end
+						if t:DistanceFromCharacter(X.Position) < 400 then
+							AutoUseSkillSeabeast()
+						end
 					end
 				end
 			end
@@ -22417,6 +22429,7 @@ function AutoSpawnKitsune()
 			toTarget(Y)
 		else
 			local Y = Settings["Select Boat"]
+			if Y == "Seleigh" then Y = "Sleigh" end
 			if not Y then
 				WarnOnce("SelectBoat", "Chon thuyen o Sea Event > Select Boat truoc da.")
 				return
@@ -22754,7 +22767,7 @@ function DestroyIDK()
 					elseif Settings["Use Click M1 Fruit For Sea Event"] then
 						equiptool(NameWeapon("Blox Fruit"))
 						local g = NameWeapon("Blox Fruit")
-						if t.Character:FindFirstChild(g) and (t.Character[g]:FindFirstChild("LeftClickRemote")) then
+						if t.Character:FindFirstChild(g) then
 							getgenv().UseFruitM1(s)
 						end
 					else
@@ -22809,15 +22822,22 @@ function DestroyIDK()
 					elseif Settings["Use Click M1 Fruit For Sea Event"] then
 						equiptool(NameWeapon("Blox Fruit"))
 						local I = NameWeapon("Blox Fruit")
-						if t.Character:FindFirstChild(I) and (t.Character[I]:FindFirstChild("LeftClickRemote")) then
+						if t.Character:FindFirstChild(I) then
 							if s.Name == "SeaBeast1" then
 								getgenv().UseFruitM1(s)
 							else
 								getgenv().UseFruitM1Boat(g.CFrame * CFrame.new(0, -35, 0))
 							end
 						end
-					elseif t:DistanceFromCharacter(g.Position) < 400 then
-						AutoUseSkillSeabeast()
+					else
+						-- khong bat toggle nao van danh Sea Beast bang M1 fruit
+						if s.Name == "SeaBeast1" then
+							equiptool(NameWeapon("Blox Fruit"))
+							getgenv().UseFruitM1(s)
+						end
+						if t:DistanceFromCharacter(g.Position) < 400 then
+							AutoUseSkillSeabeast()
+						end
 					end
 				end
 			until not s
@@ -23076,7 +23096,7 @@ function AutoAttackLeviathan()
 				elseif Settings["Use Click M1 Fruit Leviathan"] then
 					equiptool(NameWeapon("Blox Fruit"))
 					local b = NameWeapon("Blox Fruit")
-					if t.Character:FindFirstChild(b) and (t.Character[b]:FindFirstChild("LeftClickRemote")) then
+					if t.Character:FindFirstChild(b) then
 						getgenv().UseFruitM1(s, true)
 					end
 				elseif Settings["Use Click M1 Skull Guitar Leviathan"] then
@@ -23119,7 +23139,7 @@ function AutoAttackLeviathan()
 			elseif Settings["Use Click M1 Fruit Leviathan"] then
 				equiptool(NameWeapon("Blox Fruit"))
 				local X = NameWeapon("Blox Fruit")
-				if t.Character:FindFirstChild(X) and (t.Character[X]:FindFirstChild("LeftClickRemote")) then
+				if t.Character:FindFirstChild(X) then
 					getgenv().UseFruitM1(b, true)
 				end
 			elseif Settings["Use Click M1 Skull Guitar Leviathan"] then
