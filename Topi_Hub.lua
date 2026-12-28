@@ -1,3 +1,67 @@
+-- M1 Light: Humanoid[""]:InvokeServer("TAP", huong toi muc tieu, 1) (bat bang Cobalt)
+TopiLightAt = 0
+function TopiLightTap(pos, range)
+	local character = game:GetService("Players").LocalPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local remote = humanoid and humanoid:FindFirstChild("")
+	if not (root and remote and remote:IsA("RemoteFunction")) then
+		return false
+	end
+	if not pos then -- aura: tim mob gan nhat trong tam
+		local best = range or 60
+		local enemies = workspace:FindFirstChild("Enemies")
+		for _, mob in ipairs(enemies and enemies:GetChildren() or {}) do
+			local hum = mob:FindFirstChildOfClass("Humanoid")
+			local hrp = mob:FindFirstChild("HumanoidRootPart")
+			if hum and hum.Health > 0 and hrp then
+				local d = (hrp.Position - root.Position).Magnitude
+				if d <= best then
+					best, pos = d, hrp.Position
+				end
+			end
+		end
+		if not pos then
+			return false
+		end
+	end
+	if tick() - TopiLightAt < 0.04 then
+		return true
+	end
+	local combo = 2 -- luon danh don 2
+	TopiLightAt = tick()
+	-- player dung tren mob: huong TAP phai chui xuong muc tieu
+	local offset = pos - root.Position
+	local direction = offset.Magnitude > 0.1 and offset.Unit or Vector3.new(0, -1, 0)
+	task.spawn(function()
+		pcall(remote.InvokeServer, remote, "TAP", direction, combo)
+	end)
+	return true
+end
+-- Ra skill qua remote Humanoid[""] (bat bang Cobalt), khong co remote thi bam phim nhu cu
+function TopiSkillKey(isDown, key)
+	local character = game:GetService("Players").LocalPlayer.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local remote = humanoid and humanoid:FindFirstChild("")
+	-- can giu skill thi bam phim that (game tu lo giu va nha); remote chi co 1 lenh, khong giu duoc
+	if not Settings["Use skill fast dont hold"] or not (remote and remote:IsA("RemoteFunction")) then
+		game:GetService("VirtualInputManager"):SendKeyEvent(isDown, key, false, game)
+		return
+	end
+	if not isDown then
+		return
+	end
+	-- gui vi tri quai cho vu khi dang cam truoc khi ban
+	local tool = character:FindFirstChildOfClass("Tool")
+	local aim = tool and tool:FindFirstChild("RemoteEvent")
+	local pos = getgenv().AimPos
+	if aim and aim:IsA("RemoteEvent") and pos then
+		aim:FireServer(pos.Position)
+	end
+	task.spawn(function()
+		pcall(remote.InvokeServer, remote, key, false)
+	end)
+end
 -- Game update: ngoi thuyen thi camera bi dat vao BoatCameraFocus -> tra ve player
 do
 	local RunService = game:GetService("RunService")
@@ -607,13 +671,23 @@ function IsIceLightFruit()
 	local ok, name = pcall(NameWeapon, "Blox Fruit")
 	return ok and (name == "Ice-Ice" or name == "Light-Light")
 end
+function IsLightFruit()
+	local ok, name = pcall(NameWeapon, "Blox Fruit")
+	return ok and name == "Light-Light"
+end
 function FruitFarmY()
+	if IsLightFruit() then
+		return 10
+	end
 	if IsIceLightFruit() then
 		return BuddhaFarmY()
 	end
 	return 15
 end
 function BuddhaFarmY()
+	if IsLightFruit() then
+		return 10
+	end
 	if TRexAuraOn() and not IsIceLightFruit() then
 		return 15
 	end
@@ -5427,7 +5501,7 @@ local function _()
 	if not o or o.Value ~= "Portal-Portal" then
 		return false
 	end
-	local V = t.PlayerGui.Main.Skills:FindFirstChild(o.Value)
+	local V = TopiSkills():FindFirstChild(o.Value)
 	o = V and (V:FindFirstChild("C"))
 	if not o or not o:IsA("Frame") then
 		V = t.Character:FindFirstChild("Portal-Portal") or (t.Backpack:FindFirstChild("Portal-Portal"))
@@ -5451,8 +5525,8 @@ local function o(V)
 	if not N then
 		return false
 	end
-	d:SendKeyEvent(true, "C", false, game)
-	d:SendKeyEvent(false, "C", false, game)
+	TopiSkillKey(true, "C")
+	TopiSkillKey(false, "C")
 	local y = tick() + 3
 	repeat
 		task.wait(0.1)
@@ -7774,6 +7848,9 @@ local function m(E, l, Q)
 		return false
 	end
 	local pos = Q and E.Position or E.PrimaryPart and E.PrimaryPart.Position
+	if not pos and not Q and E:FindFirstChild("HumanoidRootPart") then
+		pos = E.HumanoidRootPart.Position
+	end
 	if not pos and not Q and E.Name == "SeaBeast1" then
 		local part = SeaBeastRoot(E)
 		pos = part and part.Position
@@ -7785,6 +7862,22 @@ local function m(E, l, Q)
 	getgenv().__FruitFarmAt = tick()
 	local fruitName = NameWeapon("Blox Fruit")
 	local held = fruitName and d:FindFirstChild(fruitName)
+	if fruitName == "Light-Light" then
+		-- farm co the dang cam vu khi khac: phai cam Light len thi TAP moi ra don
+		if not held then
+			equiptool(fruitName)
+			task.wait(0.04)
+			held = d:FindFirstChild(fruitName)
+		end
+		local sent = held and TopiLightTap(pos)
+		if tick() - (TopiLightLogAt or 0) > 2 then
+			TopiLightLogAt = tick()
+			print("[TopiM1]", "cam:", held ~= nil, "gui TAP:", sent, "lech Y:", root.Position.Y - pos.Y, "cach:", (root.Position - pos).Magnitude)
+		end
+		if sent then
+			return true
+		end
+	end
 	if held and (fruitName == "Ice-Ice" or fruitName == "Light-Light") and (not Q or typeof(E) == "Instance") then
 		local nowIL = tick()
 		if nowIL - (getgenv().__FruitM1Last or 0) < 0.1 then
@@ -7850,7 +7943,7 @@ end
 AutoSkillVMelees = { ["Black Leg"] = true, ["Death Step"] = true }
 function IsMeleeSkillReady(meleeName, key)
 	local main = game.Players.LocalPlayer.PlayerGui:FindFirstChild("Main")
-	local skills = main and main:FindFirstChild("Skills")
+	local skills = TopiSkills()
 	local list = skills and skills:FindFirstChild(meleeName)
 	local frame = list and list:FindFirstChild(key)
 	if not frame or not frame:IsA("Frame") then
@@ -7882,7 +7975,7 @@ getgenv().LegVSkillEnsure = function()
 	end
 	legVRunning = true
 	pcall(function()
-		local skills = t.PlayerGui:FindFirstChild("Main") and t.PlayerGui.Main:FindFirstChild("Skills")
+		local skills = TopiSkills()
 		if skills and not skills:FindFirstChild(meleeName) then
 			equiptool(meleeName)
 			task.wait(0.3)
@@ -7900,13 +7993,13 @@ getgenv().LegVSkillEnsure = function()
 		end
 		if ch:FindFirstChild(meleeName) then
 			local vim = game:GetService("VirtualInputManager")
-			vim:SendKeyEvent(true, "V", false, game)
+			TopiSkillKey(true, "V")
 			if Settings["Use skill fast dont hold"] then
 				task.wait(0.05)
 			else
 				task.wait(HoldDelay("V", meleeName))
 			end
-			vim:SendKeyEvent(false, "V", false, game)
+			TopiSkillKey(false, "V")
 		end
 	end)
 	legVRunning = false
@@ -8630,7 +8723,7 @@ SettingFarmMainSection.CreateToggle(
 do
 	-- Aura Fruit
 	local LP = game:GetService("Players").LocalPlayer
-	local DELAY, RANGE = 0.1, 60
+	local DELAY, RANGE = 0.04, 60
 
 	local function fruitAura()
 		local char = LP.Character
@@ -8647,6 +8740,14 @@ do
 			return
 		end
 		-- Ice / Light danh bang RegisterHit rieng
+		if tool.Name == "Light-Light" then
+			if not char:FindFirstChildOfClass("Tool") then
+				equiptool(tool.Name)
+			end
+			if char:FindFirstChild(tool.Name) and TopiLightTap(nil, RANGE) then
+				return
+			end
+		end
 		if tool.Name == "Ice-Ice" or tool.Name == "Light-Light" then
 			getgenv().IceLightAttack(nil, false, RANGE)
 			return
@@ -9075,13 +9176,13 @@ do
 		return false
 	end
 	local function pressZ()
-		VIM:SendKeyEvent(true, "Z", false, game)
+		TopiSkillKey(true, "Z")
 		task.wait(0.1)
-		VIM:SendKeyEvent(false, "Z", false, game)
+		TopiSkillKey(false, "Z")
 	end
 	local function zState()
 		local main = Players.LocalPlayer.PlayerGui:FindFirstChild("Main")
-		local skills = main and main:FindFirstChild("Skills")
+		local skills = TopiSkills()
 		if not (skills and skills:FindFirstChild(BUDDHA)) then
 			return nil
 		end
@@ -9794,7 +9895,8 @@ function QuestBoneAndkatakuri(V, H)
 end
 local V = { "Control-Control", "Buddha-Buddha", "Diamond-Diamond", "Falcon-Falcon" }
 local function H(B, C)
-	local J = t.PlayerGui.Main.Skills[B]:FindFirstChild(C)
+	local frame = TopiSkills():FindFirstChild(B)
+	local J = frame and frame:FindFirstChild(C)
 	if not J then
 		return false
 	end
@@ -9804,12 +9906,12 @@ end
 local function B(C)
 	if H(C, "Z") then
 		local H = game:GetService("VirtualInputManager")
-		H:SendKeyEvent(true, "Z", false, game)
-		H:SendKeyEvent(false, "Z", false, game)
+		TopiSkillKey(true, "Z")
+		TopiSkillKey(false, "Z")
 	end
 end
 local function H(C)
-	local J = t.PlayerGui.Main.Skills[C.Name]
+	local J = TopiSkills():FindFirstChild(C.Name)
 	if not J then
 		return nil
 	end
@@ -9886,13 +9988,13 @@ function FarmMastery(V)
 	C = H(F)
 	if C then
 		V, J = Settings["Skill " .. C .. " " .. F.ToolTip] or 0.5, game:GetService("VirtualInputManager")
-		J:SendKeyEvent(true, C, false, game)
+		TopiSkillKey(true, C)
 		if Settings["Use skill fast dont hold"] then
 			task.wait(0.05)
 		else
 			task.wait(V)
 		end
-		J:SendKeyEvent(false, C, false, game)
+		TopiSkillKey(false, C)
 	end
 end
 getgenv().StackFarm = true
@@ -9917,12 +10019,94 @@ function DetectMobAura()
 end
 getgenv().StackFarm = true
 getgenv().YPosFruit = 10
+-- Game moi chi co Main.SkillsLayer.Panel.SkillList (skill cua vu khi DANG CAM).
+-- Dung mot bang gia theo cau truc cu Skills[ten vu khi][Z].Title/Cooldown de moi chuc nang dung chung.
+TopiSkillMirror = Instance.new("Folder")
+TopiSkillSeen, TopiHeld, TopiHeldSince = {}, nil, 0
+local function topiSync()
+	local player = game:GetService("Players").LocalPlayer
+	local tool = player.Character and player.Character:FindFirstChildOfClass("Tool")
+	local name = tool and tool.Name
+	if name ~= TopiHeld then
+		TopiHeld, TopiHeldSince = name, tick()
+	end
+	-- vu khi khong cam qua 4 giay: coi nhu da hoi, lan cam toi se doc lai that
+	for _, folder in ipairs(TopiSkillMirror:GetChildren()) do
+		if folder.Name ~= name and tick() - (TopiSkillSeen[folder.Name] or 0) > 4 then
+			for _, frame in ipairs(folder:GetChildren()) do
+				frame.Cooldown.Size = UDim2.new(0, 0, 1, -1)
+			end
+		end
+	end
+	local list = player.PlayerGui
+	for _, part in ipairs({ "Main", "SkillsLayer", "Panel", "SkillList" }) do
+		list = list and list:FindFirstChild(part)
+	end
+	-- doi 0.15s sau khi cam de giao dien kip doi sang vu khi moi
+	if not name or not list or tick() - TopiHeldSince < 0.15 then
+		return
+	end
+	local found = {}
+	for _, src in ipairs(list:GetChildren()) do
+		local title, cd = src:FindFirstChild("Title"), src:FindFirstChild("Cooldown")
+		if title and cd then
+			found[#found + 1] = { src.Name, title, cd }
+		end
+	end
+	if #found == 0 then
+		return
+	end
+	local folder = TopiSkillMirror:FindFirstChild(name)
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = name
+		folder.Parent = TopiSkillMirror
+	end
+	TopiSkillSeen[name] = tick()
+	for _, item in ipairs(found) do
+		local frame = folder:FindFirstChild(item[1])
+		if not frame then
+			frame = Instance.new("Frame")
+			frame.Name = item[1]
+			local t1 = Instance.new("TextLabel")
+			t1.Name = "Title"
+			t1.Parent = frame
+			local c1 = Instance.new("Frame")
+			c1.Name = "Cooldown"
+			c1.Parent = frame
+			frame.Parent = folder
+		end
+		frame.Title.Text = item[2].Text
+		frame.Title.TextColor3 = item[2].TextColor3
+		-- be ngang 0 = da hoi; khac 0 = dang hoi
+		frame.Cooldown.Size = UDim2.new(item[3].Size.X.Scale == 0 and 0 or 0.5, 0, 1, -1)
+	end
+end
+function TopiSkills()
+	local gui = game:GetService("Players").LocalPlayer:FindFirstChild("PlayerGui")
+	local main = gui and gui:FindFirstChild("Main")
+	local old = main and main:FindFirstChild("Skills")
+	if old then
+		return old
+	end
+	pcall(topiSync)
+	return TopiSkillMirror
+end
+task.spawn(function()
+	while task.wait(0.1) do
+		pcall(topiSync)
+	end
+end)
 function CheckCDSkillTransformation(V, H)
 	-- chua cai "Select Skills" cho loai vu khi nay: cho phep moi skill (truoc day bi loi nil)
 	if type(H) ~= "table" then
 		H = { Z = true, X = true, C = true, V = true, F = true }
 	end
-	local B, C, J = next, game:GetService("Players").LocalPlayer.PlayerGui.Main.Skills[V.Name]:GetChildren()
+	local frame = TopiSkills():FindFirstChild(V.Name)
+	if not frame then
+		return nil
+	end
+	local B, C, J = next, frame:GetChildren()
 	for F, F in B, C, J do
 		if F:IsA("Frame") then
 			if
@@ -9945,7 +10129,7 @@ function AutoAllSkill(V)
 		NameWeapon("Sword", true) or false,
 		NameWeapon("Blox Fruit", true) or false,
 		NameWeapon("Gun", true) or false,
-		game:GetService("Players").LocalPlayer.PlayerGui.Main.Skills
+		TopiSkills()
 	if V and not J:FindFirstChild(V.Name) then
 		equiptool(V.Name)
 		return
@@ -9967,13 +10151,13 @@ function AutoAllSkill(V)
 		B = J.Parent.Name
 		equiptool(B)
 		if t.Character:FindFirstChild(B) then
-			game:GetService("VirtualInputManager"):SendKeyEvent(true, J.Name, false, game)
+			TopiSkillKey(true, J.Name)
 			if Settings["Use skill fast dont hold"] then
 				task.wait(0.05)
 			else
 				task.wait(HoldDelay(J.Name, B))
 			end
-			game:GetService("VirtualInputManager"):SendKeyEvent(false, J.Name, false, game)
+			TopiSkillKey(false, J.Name)
 		end
 	end
 end
@@ -11855,7 +12039,17 @@ do
 		return Settings[TOGGLE] and loopToken == token and StackFarmOther
 	end
 
-	local MOB_RANGE = 150 -- farm moi mob trong pham vi nay quanh player
+	local MOB_RANGE = 500 -- pham vi quanh player
+	local MOB_NAMES = { "Snowman", "Sweet Thief", "Raid Elf" } -- chi farm cac mob nay
+
+	local function isEventMob(mob)
+		for _, name in ipairs(MOB_NAMES) do
+			if string.find(mob.Name, name, 1, true) then
+				return true
+			end
+		end
+		return false
+	end
 
 	local function getNearbyMob()
 		local enemies = workspace:FindFirstChild("Enemies")
@@ -11868,7 +12062,7 @@ do
 		local nearestDistance = MOB_RANGE
 		for _, mob in ipairs(enemies:GetChildren()) do
 			local mobRoot = mob:FindFirstChild("HumanoidRootPart")
-			if mobRoot and not mob:GetAttribute("IsBoat") and IsMobAlive(mob) then
+			if mobRoot and isEventMob(mob) and IsMobAlive(mob) then
 				local distance = (mobRoot.Position - root.Position).Magnitude
 				if distance <= nearestDistance then
 					nearest, nearestDistance = mob, distance
@@ -11910,14 +12104,22 @@ do
 			getgenv().__XmasCandyConn:Disconnect()
 		end
 		local playerGui = game.Players.LocalPlayer:WaitForChild("PlayerGui")
-		getgenv().__XmasCandyConn = playerGui.DescendantAdded:Connect(function(obj)
+		local function watch(obj)
 			if obj:IsA("TextLabel") then
-				checkText(obj)
 				obj:GetPropertyChangedSignal("Text"):Connect(function()
 					checkText(obj)
 				end)
 			end
+		end
+		getgenv().__XmasCandyConn = playerGui.DescendantAdded:Connect(function(obj)
+			if obj:IsA("TextLabel") then
+				checkText(obj)
+				watch(obj)
+			end
 		end)
+		for _, obj in ipairs(playerGui:GetDescendants()) do
+			watch(obj)
+		end
 	end
 
 	local function farmBox(box, part, token)
@@ -11932,6 +12134,10 @@ do
 			if not root or not humanoid or humanoid.Health <= 0 then
 				return
 			end
+			-- thay mob noel thi bo hop de farm mob (khong dua hop vao skipped)
+			if getNearbyMob() then
+				return
+			end
 			-- dung ngang hop va quay mat vao hop
 			toTarget(CFrame.lookAt(part.Position + Vector3.new(0, 1, 4), part.Position), true)
 			if (part.Position - root.Position).Magnitude <= ATTACK_DISTANCE then
@@ -11940,17 +12146,13 @@ do
 				local melee = NameWeapon("Melee")
 				if melee then
 					equiptool(melee)
-					local tool = character:FindFirstChild(melee)
-					if tool then
-						pcall(function()
-							tool:Activate()
-						end)
-					end
 				end
-				AttackFunction(80)
 				-- hop qua khong co Humanoid nen gui hit thang vao BoxBody
 				sendHit(box, part)
 				task.wait(0.3)
+				if getNearbyMob() then
+					return
+				end
 				local hits = box:GetAttribute("GiftBoxHits") or 0
 				if hits ~= lastHits then
 					lastHits = hits
@@ -11988,7 +12190,7 @@ do
 						if not StackFarmOther then
 							return
 						end
-						-- co mob trong 150 stud thi farm truoc, het moi quay lai dap hop
+						-- co mob event trong 150 stud thi farm truoc, het moi quay lai dap hop
 						local mob = getNearbyMob()
 						if mob then
 							farmMob(mob, token)
@@ -12014,6 +12216,642 @@ do
 			end)
 		end
 	)
+end
+do
+	local TOGGLE = "Auto Christmas Chimney"
+	local ARRIVE = 8 -- coi nhu da toi noi
+	local NEAR_RING = 150 -- player cach misc trong pham vi nay thi moi bay toi
+	local CHIMNEY_OFFSET = Vector3.new(0, 5, 0) -- bay cao hon ong khoi 5
+	local ISLAND_MARGIN = 50 -- noi rong vung dao moi phia
+	local STEP_DELAY = 0.2
+	local loopToken = 0
+	local CLEAR_TIME = 3 -- het mob bao lau thi coi nhu phong da xong
+	local SKIP_CHIMNEY = 60 -- bo qua ong khoi vua vao trong bao lau (giay)
+	local visited = {} -- { pos, expire }
+	local roomDone = false
+	local cannonDone = false
+	local lastChimney -- ong khoi vua bay toi
+	local TELEPORT_JUMP = 100 -- vi tri nhay xa hon muc nay = game da dich chuyen
+	local idleSince
+
+	local function isVisited(pos)
+		for _, v in ipairs(visited) do
+			if tick() < v.expire and (v.pos - pos).Magnitude <= 10 then
+				return true
+			end
+		end
+		return false
+	end
+
+	local function getRoot()
+		local character = game.Players.LocalPlayer.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		if not humanoid or humanoid.Health <= 0 then
+			return nil
+		end
+		return character:FindFirstChild("HumanoidRootPart")
+	end
+
+	local function isRunning(token)
+		return Settings[TOGGLE] and loopToken == token and StackFarmOther
+	end
+
+	local function getPos(obj)
+		if obj and (obj:IsA("BasePart") or obj:IsA("Model")) then
+			return obj:GetPivot().Position
+		end
+		local part = obj and obj:FindFirstChildWhichIsA("BasePart", true)
+		return part and part.Position
+	end
+
+	local function getNearest(folder, name)
+		local root = getRoot()
+		if not folder or not root then
+			return nil
+		end
+		local nearestPos
+		local nearestDistance = math.huge
+		for _, obj in ipairs(folder:GetChildren()) do
+			local pos = obj.Name == name and getPos(obj)
+			if pos then
+				local distance = (pos - root.Position).Magnitude
+				if distance < nearestDistance then
+					nearestPos, nearestDistance = pos, distance
+				end
+			end
+		end
+		return nearestPos, nearestDistance
+	end
+
+	local function getChimney(includeVisited)
+		local map = workspace:FindFirstChild("Map")
+		local candy = map and map:FindFirstChild("CandyCane")
+		local folder = candy and candy:FindFirstChild("ChristmasEvent")
+		local root = getRoot()
+		if not folder or not root then
+			return nil
+		end
+		local nearest
+		local nearestDistance = math.huge
+		for _, obj in ipairs(folder:GetChildren()) do
+			local pos = obj.Name == "ChristmasChimney" and getPos(obj)
+			if pos and (includeVisited or not isVisited(pos)) then
+				local distance = (pos - root.Position).Magnitude
+				if distance < nearestDistance then
+					nearest, nearestDistance = pos, distance
+				end
+			end
+		end
+		return nearest
+	end
+
+	local function getRing()
+		return (getNearest(workspace:FindFirstChild("ChristmasTalkRings"), "MISC."))
+	end
+
+	-- gia lap click chuot trai 1 lan (khong truyen toa do thi click giua man hinh)
+	local function clickOnce(x, y)
+		local input = game:GetService("VirtualInputManager")
+		local size = workspace.CurrentCamera.ViewportSize
+		x, y = x or size.X / 2, y or size.Y / 2
+		input:SendMouseButtonEvent(x, y, 0, true, game, 1)
+		task.wait(0.05)
+		input:SendMouseButtonEvent(x, y, 0, false, game, 1)
+	end
+
+	-- GUI dang hien that su (tat ca cha deu Visible / Enabled)
+	local function isShown(obj)
+		while obj do
+			if obj:IsA("GuiObject") and not obj.Visible then
+				return false
+			end
+			if obj:IsA("ScreenGui") then
+				return obj.Enabled
+			end
+			obj = obj.Parent
+		end
+		return false
+	end
+
+	local function getDialogue()
+		local playerGui = game.Players.LocalPlayer:FindFirstChild("PlayerGui")
+		local gui = playerGui and playerGui:FindFirstChild("DialogueGui")
+		local window = gui and gui:FindFirstChild("DialogueWindow")
+		if window and isShown(window) then
+			return window
+		end
+		return nil
+	end
+
+	local function getOption()
+		local window = getDialogue()
+		local list = window and window:FindFirstChild("OptionsList")
+		local scroller = list and list:FindFirstChild("Scroller")
+		local option = scroller and scroller:FindFirstChild("Option1")
+		if not option or not isShown(option) then
+			return nil
+		end
+		if option:IsA("GuiButton") then
+			return option
+		end
+		return option:FindFirstChildWhichIsA("GuiButton", true)
+	end
+
+	local function clickWindow(window)
+		local center = window.AbsolutePosition + window.AbsoluteSize / 2
+		local gui = window:FindFirstAncestorOfClass("ScreenGui")
+		if gui and not gui.IgnoreGuiInset then
+			center = center + game:GetService("GuiService"):GetGuiInset()
+		end
+		clickOnce(center.X, center.Y)
+	end
+
+	-- boc o xanh quanh nut roi nhan Enter
+	local function selectAndEnter(button)
+		local gs = game:GetService("GuiService")
+		local input = game:GetService("VirtualInputManager")
+		local ok = pcall(function()
+			button.Selectable = true
+			gs.SelectedObject = button
+			task.wait(0.05)
+			input:SendKeyEvent(true, "Return", false, game)
+			task.wait(0.03)
+			input:SendKeyEvent(false, "Return", false, game)
+			task.wait(0.1)
+		end)
+		pcall(function()
+			if gs.SelectedObject == button then
+				gs.SelectedObject = nil
+			end
+		end)
+		return ok
+	end
+
+	local MOB_RANGE = 500
+
+	-- chi lay mob "Bandit", "Desert Bandit", "Sky Bandit", "Snowman", "Jack o' Lantern", "rip_return" (bo phan [Lv. x]), khong lay "Snow Bandit"
+	local function getBandit()
+		local enemies = workspace:FindFirstChild("Enemies")
+		local root = getRoot()
+		if not enemies or not root then
+			return nil
+		end
+		local nearest
+		local nearestDistance = MOB_RANGE
+		for _, mob in ipairs(enemies:GetChildren()) do
+			local mobRoot = mob:FindFirstChild("HumanoidRootPart")
+			local name = mob.Name:gsub("%s*%[.*$", "")
+			if mobRoot and (name == "Bandit" or name == "Desert Bandit" or name == "rip_return" or name == "Sky Bandit" or name == "Snowman" or name == "Jack o' Lantern") and IsMobAlive(mob) then
+				local distance = (mobRoot.Position - root.Position).Magnitude
+				if distance <= nearestDistance then
+					nearest, nearestDistance = mob, distance
+				end
+			end
+		end
+		return nearest
+	end
+
+	local function farmBandit(mob, token)
+		repeat
+			task.wait()
+			sizepart(mob)
+			BringMob(mob)
+			UsedualFlock()
+			ClickM1(mob)
+			if Settings["Select Weapon"] == "Blox Fruit" then
+				toTarget(FarmCF(mob.HumanoidRootPart, FruitFarmY()))
+			else
+				toTarget(FarmCF(mob.HumanoidRootPart, BuddhaFarmY()))
+			end
+		until not isRunning(token)
+			or not getRoot()
+			or not mob.Parent
+			or not mob:FindFirstChild("HumanoidRootPart")
+			or not IsMobAlive(mob)
+	end
+
+	-- trang thoai hien tai lay tu DialogueController cua game
+	local function getController()
+		local ok, controller = pcall(require, game:GetService("ReplicatedStorage").DialogueController)
+		if not ok or not controller.Active then
+			return nil
+		end
+		local success, dialogue = pcall(controller.getActiveDialogue)
+		local stack = success and dialogue and dialogue._pageStack
+		return controller, stack and stack[#stack]
+	end
+
+	-- click vao hoi thoai bang moi cach co the
+	local function pressDialogue(window)
+		clickWindow(window)
+		if firesignal then
+			for _, obj in ipairs(window:GetDescendants()) do
+				if obj:IsA("GuiButton") and isShown(obj) and not obj:FindFirstAncestor("OptionsList") then
+					pcall(firesignal, obj.MouseButton1Click)
+					pcall(firesignal, obj.Activated)
+				end
+			end
+		end
+	end
+
+	-- DialogueWindow con hien thi bat buoc click cho toi khi bien mat
+	local function dismissDialogue(token)
+		local start = tick()
+		local lastClose = tick()
+		local hiddenSince
+		local picked = false
+		while isRunning(token) and tick() - start < 60 do
+			local window = getDialogue()
+			if not window then
+				hiddenSince = hiddenSince or tick()
+				if tick() - hiddenSince >= 1 then
+					break
+				end
+				task.wait(0.1)
+			else
+				hiddenSince = nil
+				local option = getOption()
+				if option then
+					if selectAndEnter(option) then
+						picked = true
+					end
+					task.wait(0.3)
+					window = getDialogue()
+				end
+				if window then
+					local controller, page = getController()
+					if page then
+						if not option and page._options and #page._options > 0 and not picked then
+							picked = pcall(controller.select, page._options[1])
+						else
+							pcall(controller.advance)
+						end
+					end
+					pressDialogue(window)
+					-- click mai khong mat thi dong bang DialogueController
+					if controller and tick() - lastClose >= 8 then
+						lastClose = tick()
+						pcall(controller.close)
+					end
+				end
+				task.wait(0.15)
+			end
+		end
+		return isRunning(token) and not getDialogue() -- true = hoi thoai da bien mat
+	end
+
+	-- mo hoi thoai roi xu ly cho toi khi no bien mat
+	local function talk(token)
+		local start = tick()
+		while isRunning(token) and not getDialogue() do
+			if tick() - start >= 10 or getBandit() then
+				return false
+			end
+			clickOnce() -- click de mo hoi thoai
+			task.wait(0.7)
+		end
+		return dismissDialogue(token)
+	end
+
+	-- in trang thai ra F9, khong lap lai cung 1 dong
+	local lastLog
+	local function log(message)
+		if message ~= lastLog then
+			lastLog = message
+			print("[Chimney] " .. message)
+		end
+	end
+
+	local function flyTo(pos, token, arrive)
+		arrive = arrive or ARRIVE
+		local start = tick()
+		while isRunning(token) do
+			local root = getRoot()
+			if not root then
+				return false
+			end
+			local offset = pos - root.Position
+			local flat = Vector3.new(offset.X, 0, offset.Z).Magnitude
+			-- toi noi; hoac bi vat can / lech do cao thi qua 4s va da gan cung tinh la toi
+			if (flat <= arrive and math.abs(offset.Y) <= 15) or (tick() - start >= 4 and offset.Magnitude <= 30) then
+				return true
+			end
+			toTarget(CFrame.new(pos), true)
+			task.wait()
+		end
+		return false
+	end
+
+	local function isNearRing()
+		local root = getRoot()
+		local ring = getRing()
+		return root ~= nil and ring ~= nil and (ring - root.Position).Magnitude <= NEAR_RING
+	end
+
+	-- player co dang nam trong vung cua model dao workspace.Map.CandyCane khong
+	local function isOnIsland()
+		local root = getRoot()
+		local map = workspace:FindFirstChild("Map")
+		local island = map and map:FindFirstChild("CandyCane")
+		if not root or not island then
+			return false
+		end
+		local cf, size = island:GetBoundingBox()
+		local offset = cf:PointToObjectSpace(root.Position)
+		return math.abs(offset.X) <= size.X / 2 + ISLAND_MARGIN
+			and math.abs(offset.Y) <= size.Y / 2 + ISLAND_MARGIN
+			and math.abs(offset.Z) <= size.Z / 2 + ISLAND_MARGIN
+	end
+
+	local lastJump = 0
+
+	-- fire ChimneyJump cho ong khoi dang dung (toi da 5s 1 lan)
+	local function jumpChimney(chimney)
+		if tick() - lastJump < 5 then
+			return
+		end
+		local map = workspace:FindFirstChild("Map")
+		local candy = map and map:FindFirstChild("CandyCane")
+		local folder = candy and candy:FindFirstChild("ChristmasEvent")
+		for _, obj in ipairs(folder and folder:GetChildren() or {}) do
+			local pos = obj.Name == "ChristmasChimney" and getPos(obj)
+			local mouth = pos and (pos - chimney).Magnitude <= 10 and obj:FindFirstChild("Mouth")
+			if mouth then
+				lastJump = tick()
+				log("ChimneyJump")
+				game:GetService("ReplicatedStorage").Remotes.ChristmasEvent:FireServer(
+					"ChimneyJump",
+					mouth,
+					workspace:GetServerTimeNow()
+				)
+				return
+			end
+		end
+		log("khong tim thay Mouth cua ong khoi")
+	end
+
+	-- bay toi ong khoi (+5 Y) roi dung; bo ngang neu da toi gan misc
+	local function goChimney(token)
+		local chimney = getChimney()
+		if not chimney then
+			return
+		end
+		lastChimney = chimney
+		local target = chimney + CHIMNEY_OFFSET
+		local flew = false
+		while isRunning(token) and not isNearRing() and isOnIsland() do
+			local root = getRoot()
+			if not root or (target - root.Position).Magnitude <= ARRIVE then
+				break
+			end
+			flew = true
+			toTarget(CFrame.new(target), true)
+			task.wait()
+		end
+		if flew then
+			TweenManager.CancelCurrent()
+		end
+		local root = getRoot()
+		if isRunning(token) and root and (target - root.Position).Magnitude <= 15 then
+			jumpChimney(chimney)
+		end
+	end
+
+	local RING_DISTANCE = 5 -- dung cach tam misc bao nhieu stud
+
+	-- diem cach tam misc 5 stud, nam ve phia player dang dung
+	local function getRingStand(ring)
+		local root = getRoot()
+		local offset = root and Vector3.new(root.Position.X - ring.X, 0, root.Position.Z - ring.Z)
+		if not offset or offset.Magnitude < 0.5 then
+			offset = Vector3.new(0, 0, 1)
+		end
+		return ring + offset.Unit * RING_DISTANCE
+	end
+
+	local function runRoom(token)
+		local ring = getRing()
+		log("dang bay toi MISC")
+		if not ring or not flyTo(getRingStand(ring), token, 4) then
+			return
+		end
+		TweenManager.CancelCurrent()
+		log("da toi MISC, bat dau click")
+		task.wait(STEP_DELAY)
+		if not isRunning(token) then
+			return
+		end
+		if not talk(token) then
+			log("chua mo / chua dong duoc hoi thoai")
+			return
+		end
+		log("xong hoi thoai, fire remote")
+		local event = game:GetService("ReplicatedStorage").Remotes.ChristmasEvent
+		local calls = {
+			{ "RoomRing", 329 },
+			{ "RoomHouse", 1393, true },
+			{ "RoomHouse", 1395, true },
+		}
+		for _, args in ipairs(calls) do
+			task.wait(STEP_DELAY)
+			if not isRunning(token) then
+				return
+			end
+			event:FireServer(unpack(args))
+		end
+		roomDone = true
+		idleSince = nil
+	end
+
+	-- lay object trong ChimneyRoom neu player dang o gan do
+	local function getRoomObject(name)
+		local map = workspace:FindFirstChild("Map")
+		local rooms = map and map:FindFirstChild("ChristmasChimneyRooms")
+		local room = rooms and rooms:FindFirstChild("ChimneyRoom")
+		local obj = room and room:FindFirstChild(name)
+		local root = getRoot()
+		local pos = obj and getPos(obj)
+		if pos and root and (pos - root.Position).Magnitude <= 500 then
+			return obj, pos
+		end
+		return nil
+	end
+
+	-- event CannonSeat: ngoi -> RoomHouse Freed -> noi chuyen voi MISC
+	local function runCannon(token)
+		local seat, seatPos = getRoomObject("CannonSeat")
+		log("event CannonSeat: dang bay toi ghe")
+		if not seat or not flyTo(seatPos, token) then
+			return
+		end
+		TweenManager.CancelCurrent()
+		local replicated = game:GetService("ReplicatedStorage")
+		replicated.Modules.Net["RE/ServerSeat"]:FireServer("Sit", seat)
+		task.wait(0.5)
+		if not isRunning(token) then
+			return
+		end
+		replicated.Remotes.ChristmasEvent:FireServer("RoomHouse", 1476, "Freed")
+		task.wait(3)
+		local ring = getRing()
+		if not ring or not isRunning(token) then
+			return
+		end
+		log("dang bay toi MISC")
+		if not flyTo(getRingStand(ring), token, 4) then
+			return
+		end
+		TweenManager.CancelCurrent()
+		task.wait(STEP_DELAY)
+		if talk(token) then
+			cannonDone = true
+			roomDone = true
+			idleSince = nil
+		else
+			log("chua noi chuyen duoc voi MISC")
+		end
+	end
+
+	-- bay ra ExitZone, cho 3s roi tim ong khoi khac
+	local function leaveRoom(token)
+		local map = workspace:FindFirstChild("Map")
+		local rooms = map and map:FindFirstChild("ChristmasChimneyRooms")
+		local room = rooms and rooms:FindFirstChild("ChimneyRoom")
+		local exit = getPos(room and room:FindFirstChild("ExitZone"))
+		if not exit then
+			return
+		end
+		local lastDistance
+		while isRunning(token) do
+			local root = getRoot()
+			if not root then
+				return
+			end
+			local distance = (exit - root.Position).Magnitude
+			-- toi noi, hoac game da dich chuyen ra ngoai (khong bay nguoc lai)
+			if distance <= ARRIVE or (lastDistance and distance - lastDistance > TELEPORT_JUMP) then
+				break
+			end
+			lastDistance = distance
+			toTarget(CFrame.new(exit), true)
+			task.wait()
+		end
+		TweenManager.CancelCurrent()
+		if not isRunning(token) then
+			return
+		end
+		task.wait(3)
+		roomDone = false
+		cannonDone = false
+		idleSince = nil
+		local used = lastChimney or getChimney(true)
+		lastChimney = nil
+		if used then
+			table.insert(visited, { pos = used, expire = tick() + SKIP_CHIMNEY })
+		end
+	end
+
+	ChristmasSection.CreateToggle(
+		{ Title = TOGGLE, Desc = nil, Default = Settings[TOGGLE] or false },
+		function(y)
+			SaveSettings(TOGGLE, y)
+			loopToken = loopToken + 1
+			local token = loopToken
+			roomDone, cannonDone, idleSince = false, false, nil
+			if not y then
+				pcall(function()
+					TweenManager.CancelCurrent()
+				end)
+				return
+			end
+			task.spawn(function()
+				while Settings[TOGGLE] and loopToken == token do
+					local ok, err = pcall(function()
+						if not StackFarmOther then
+							log("dang tam dung vi farm khac (StackFarmOther = false)")
+							return
+						end
+						-- dang o misc va phong chua xong thi de runRoom xu ly de con fire remote
+						if getDialogue() and (roomDone or not isNearRing()) then
+							dismissDialogue(token)
+							return
+						end
+						local bandit = getBandit()
+						if bandit and not getDialogue() then
+							idleSince = nil
+							farmBandit(bandit, token)
+						elseif not cannonDone and getRoomObject("CannonSeat") then
+							idleSince = nil
+							runCannon(token)
+						elseif roomDone then
+							idleSince = idleSince or tick()
+							if tick() - idleSince >= CLEAR_TIME then
+								leaveRoom(token)
+							end
+						elseif isNearRing() then
+							runRoom(token)
+						elseif isOnIsland() then
+							log("tren dao, bay toi ong khoi / doi toi gan MISC")
+							goChimney(token)
+						else
+							local root, ring = getRoot(), getRing()
+							local distance = root and ring and math.floor((ring - root.Position).Magnitude / 50) * 50
+							log("chua gan MISC va khong o tren dao, cach MISC: " .. tostring(distance or "khong tim thay"))
+						end
+					end)
+					if not ok then
+						warn("[Chimney]", err)
+					end
+					task.wait(0.2)
+				end
+			end)
+		end
+	)
+end
+do
+	local label = ChristmasSection.CreateLabel({ Title = "Santa Status : ..." })
+
+	local function formatCountdown(seconds)
+		seconds = math.max(0, math.floor(seconds))
+		return string.format("%02d:%02d:%02d", math.floor(seconds / 3600), math.floor(seconds % 3600 / 60), seconds % 60)
+	end
+
+	if getgenv().__SantaStatusToken then
+		getgenv().__SantaStatusToken = getgenv().__SantaStatusToken + 1
+	else
+		getgenv().__SantaStatusToken = 1
+	end
+	local token = getgenv().__SantaStatusToken
+
+	task.spawn(function()
+		local data
+		local lastFetch = 0
+		while getgenv().__SantaStatusToken == token do
+			-- goi server 5s 1 lan, dem nguoc cap nhat moi giay
+			if tick() - lastFetch >= 5 then
+				lastFetch = tick()
+				local ok, result = pcall(function()
+					return game:GetService("ReplicatedStorage").Remotes.ChristmasSanta:InvokeServer("Status")
+				end)
+				data = ok and type(result) == "table" and result or nil
+			end
+			local text = "Santa Status : khong lay duoc"
+			if data then
+				text = string.format(
+					"Santa : Left %s/%s | Owned %s | Round: %s | Reset: %s",
+					tostring(data.Left),
+					tostring(data.Limit),
+					tostring(data.Owned),
+					data.Round and "Yes" or "No",
+					formatCountdown((tonumber(data.Reset) or 0) - workspace:GetServerTimeNow())
+				)
+			end
+			if label and label.SetText then
+				label.SetText(text)
+			end
+			task.wait(1)
+		end
+	end)
 end
 HiddenEventSection = FarmotherMain.CreateSection("Secret Quest")
 StatusHiddenProgress = HiddenEventSection.CreateLabel({ Title = "Secret Quest : 0/39 Quests" })
@@ -12826,7 +13664,7 @@ StatusHiddenBoss = HiddenEventSection.CreateLabel({ Title = "Title Awakened Boss
 		HiddenDodge.target = nil
 		HiddenDodge.untilTime = 0
 	end
-	GetHiddenFarmCFrame = function(c)local n,L=c.HumanoidRootPart,Settings["Select Weapon"]=="Blox Fruit";local U=HiddenEvent.farmHeight or(TRexAuraOn()and not IsIceLightFruit()and 15)or L and not IsIceLightFruit()and 15 or 20;return n.CFrame*CFrame.new(L and-7 or 7,(function() if IsHiddenDodging() then return U+(IsHiddenBoss(c)and 40 or 25) else return U end end)(),0);end
+	GetHiddenFarmCFrame = function(c)local n,L=c.HumanoidRootPart,Settings["Select Weapon"]=="Blox Fruit";local U=HiddenEvent.farmHeight or(IsLightFruit()and 10)or(TRexAuraOn()and not IsIceLightFruit()and 15)or L and not IsIceLightFruit()and 15 or 20;return n.CFrame*CFrame.new(L and-7 or 7,(function() if IsHiddenDodging() then return U+(IsHiddenBoss(c)and 40 or 25) else return U end end)(),0);end
 	KillHiddenEnemy = function(fighting)
 		local now = tick()
 		local v6 = IsHiddenBoss(fighting)
@@ -13562,7 +14400,7 @@ StatusHiddenBoss = HiddenEventSection.CreateLabel({ Title = "Title Awakened Boss
 		if not EquipHiddenWeapon("Blox Fruit") then
 			return false
 		end
-		local skills = localPlayer.PlayerGui.Main:FindFirstChild("Skills")
+		local skills = TopiSkills()
 		skills = skills and skills:FindFirstChild(localPlayer.Data.DevilFruit.Value)
 		local v6 = nil
 		for _, v7 in ipairs({ "Z", "X", "C", "V", "F" }) do
@@ -13584,11 +14422,11 @@ StatusHiddenBoss = HiddenEventSection.CreateLabel({ Title = "Title Awakened Boss
 		end
 		FaceHiddenTarget(arg.Position)
 		pcall(function()
-			VirtualInputManager:SendKeyEvent(true, v6, false, game)
+			TopiSkillKey(true, v6)
 		end)
 		task.wait(0.1)
 		pcall(function()
-			VirtualInputManager:SendKeyEvent(false, v6, false, game)
+			TopiSkillKey(false, v6)
 		end)
 		task.wait(0.9)
 		return true
@@ -13745,10 +14583,10 @@ StatusHiddenBoss = HiddenEventSection.CreateLabel({ Title = "Title Awakened Boss
 					end
 				elseif str2 == "Fruit" and v7 then
 					pcall(function()
-						VirtualInputManager:SendKeyEvent(true, "Z", false, game)
+						TopiSkillKey(true, "Z")
 					end)
 					pcall(function()
-						VirtualInputManager:SendKeyEvent(false, "Z", false, game)
+						TopiSkillKey(false, "Z")
 					end)
 				elseif str2 == "Fruit" then
 					NotifyHiddenFruitM1("Echoes Through the Clouds")
@@ -21789,7 +22627,7 @@ function DetectSeaEvents(b)
 end
 function UseSkillGun()
 	local b = NameWeapon("Gun", true) or false
-	if b and not game:GetService("Players").LocalPlayer.PlayerGui.Main.Skills:FindFirstChild(b.Name) then
+	if b and not TopiSkills():FindFirstChild(b.Name) then
 		equiptool(b.Name)
 		return
 	end
@@ -21799,13 +22637,13 @@ function UseSkillGun()
 		equiptool(b)
 		if t.Character:FindFirstChild(b) then
 			task.wait(0.2)
-			game:GetService("VirtualInputManager"):SendKeyEvent(true, X.Name, false, game)
+			TopiSkillKey(true, X.Name)
 			if Settings["Use skill fast dont hold"] then
 				task.wait(0.05)
 			else
 				task.wait(HoldDelay(X.Name, b))
 			end
-			game:GetService("VirtualInputManager"):SendKeyEvent(false, X.Name, false, game)
+			TopiSkillKey(false, X.Name)
 		end
 	end
 end
@@ -21820,7 +22658,7 @@ function AutoUseSkillSeabeast(b)
 		b.Sword and (NameWeapon("Sword", true)) or false,
 		b["Blox Fruit"] and (NameWeapon("Blox Fruit", true)) or false,
 		b.Gun and (NameWeapon("Gun", true)) or false,
-		game:GetService("Players").LocalPlayer.PlayerGui.Main.Skills
+		TopiSkills()
 	if X and not Y:FindFirstChild(X.Name) then
 		equiptool(X.Name)
 		return
@@ -21845,19 +22683,19 @@ function AutoUseSkillSeabeast(b)
 			task.wait(0.2)
 		end
 		if t.Character:FindFirstChild(X) then
-			game:GetService("VirtualInputManager"):SendKeyEvent(true, Y.Name, false, game)
+			TopiSkillKey(true, Y.Name)
 			if Settings["Use skill fast dont hold"] then
 				task.wait(0.05)
 			else
 				task.wait(HoldDelay(Y.Name, X))
 			end
-			game:GetService("VirtualInputManager"):SendKeyEvent(false, Y.Name, false, game)
+			TopiSkillKey(false, Y.Name)
 		end
 	end
 end
 function UseSkillonlyFruit()
 	local b = NameWeapon("Blox Fruit", true)
-	if b and not game:GetService("Players").LocalPlayer.PlayerGui.Main.Skills:FindFirstChild(b.Name) then
+	if b and not TopiSkills():FindFirstChild(b.Name) then
 		equiptool(b.Name)
 		return
 	end
@@ -21866,13 +22704,13 @@ function UseSkillonlyFruit()
 		b = X.Parent.Name
 		equiptool(b)
 		if t.Character:FindFirstChild(b) then
-			game:GetService("VirtualInputManager"):SendKeyEvent(true, X.Name, false, game)
+			TopiSkillKey(true, X.Name)
 			if Settings["Use skill fast dont hold"] then
 				task.wait(0.05)
 			else
 				task.wait(HoldDelay(X.Name, b))
 			end
-			game:GetService("VirtualInputManager"):SendKeyEvent(false, X.Name, false, game)
+			TopiSkillKey(false, X.Name)
 		end
 	end
 end
@@ -24188,7 +25026,7 @@ function AutoUseSkillFixLava(b)
 		b.Sword and (NameWeapon("Sword", true)) or false,
 		b["Blox Fruit"] and (NameWeapon("Blox Fruit", true)) or false,
 		b.Gun and (NameWeapon("Gun", true)) or false,
-		game:GetService("Players").LocalPlayer.PlayerGui.Main.Skills
+		TopiSkills()
 	if s and not l:FindFirstChild(s.Name) then
 		equiptool(s.Name)
 		return
@@ -24210,13 +25048,13 @@ function AutoUseSkillFixLava(b)
 		X = l.Parent.Name
 		equiptool(X)
 		if t.Character:FindFirstChild(X) then
-			game:GetService("VirtualInputManager"):SendKeyEvent(true, l.Name, false, game)
+			TopiSkillKey(true, l.Name)
 			if Settings["Use skill fast dont hold"] then
 				task.wait(0.05)
 			else
 				task.wait(HoldDelay(l.Name, X))
 			end
-			game:GetService("VirtualInputManager"):SendKeyEvent(false, l.Name, false, game)
+			TopiSkillKey(false, l.Name)
 		end
 	end
 end
@@ -26311,11 +27149,11 @@ function NameAttackTrial()
 	end
 end
 function CheckCDSkill(g)
-	if not game:GetService("Players").LocalPlayer.PlayerGui.Main.Skills:FindFirstChild(g) then
+	if not TopiSkills():FindFirstChild(g) then
 		equiptool(g)
 		return
 	end
-	local R, m, l = next, game:GetService("Players").LocalPlayer.PlayerGui.Main.Skills[g]:GetChildren()
+	local R, m, l = next, TopiSkills()[g]:GetChildren()
 	for g, g in R, m, l do
 		if g:IsA("Frame") then
 			if
@@ -26652,11 +27490,9 @@ spawn(function()
 										task.spawn(function()
 											local R = CheckCDSkill(NameWeapon(Settings["Select Weapon Attack Trial"]))
 											if R then
-												game:GetService("VirtualInputManager")
-													:SendKeyEvent(true, R.Name, false, game)
+												TopiSkillKey(true, R.Name)
 												task.wait(0.05)
-												game:GetService("VirtualInputManager")
-													:SendKeyEvent(false, R.Name, false, game)
+												TopiSkillKey(false, R.Name)
 											end
 										end)
 									end
