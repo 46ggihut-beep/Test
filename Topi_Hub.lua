@@ -1,14 +1,14 @@
--- M1 Light: Humanoid[""]:InvokeServer("TAP", huong toi muc tieu, 1) (bat bang Cobalt)
 TopiLightAt = 0
 function TopiLightTap(pos, range)
 	local character = game:GetService("Players").LocalPlayer.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	local remote = humanoid and humanoid:FindFirstChild("")
-	if not (root and remote and remote:IsA("RemoteFunction")) then
+	local tool = character and character:FindFirstChild("Light-Light")
+	local remote = tool and tool:FindFirstChild("") or humanoid and humanoid:FindFirstChild("")
+	if not (root and remote and (remote:IsA("RemoteFunction") or remote:IsA("RemoteEvent"))) then
 		return false
 	end
-	if not pos then -- aura: tim mob gan nhat trong tam
+	if not pos then
 		local best = range or 60
 		local enemies = workspace:FindFirstChild("Enemies")
 		for _, mob in ipairs(enemies and enemies:GetChildren() or {}) do
@@ -28,22 +28,23 @@ function TopiLightTap(pos, range)
 	if tick() - TopiLightAt < 0.04 then
 		return true
 	end
-	local combo = 2 -- luon danh don 2
+	local combo = 2
 	TopiLightAt = tick()
-	-- player dung tren mob: huong TAP phai chui xuong muc tieu
 	local offset = pos - root.Position
 	local direction = offset.Magnitude > 0.1 and offset.Unit or Vector3.new(0, -1, 0)
 	task.spawn(function()
-		pcall(remote.InvokeServer, remote, "TAP", direction, combo)
+		if remote:IsA("RemoteEvent") then
+			pcall(remote.FireServer, remote, "TAP", direction, combo)
+		else
+			pcall(remote.InvokeServer, remote, "TAP", direction, combo)
+		end
 	end)
 	return true
 end
--- Ra skill qua remote Humanoid[""] (bat bang Cobalt), khong co remote thi bam phim nhu cu
 function TopiSkillKey(isDown, key)
 	local character = game:GetService("Players").LocalPlayer.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local remote = humanoid and humanoid:FindFirstChild("")
-	-- can giu skill thi bam phim that (game tu lo giu va nha); remote chi co 1 lenh, khong giu duoc
 	if not Settings["Use skill fast dont hold"] or not (remote and remote:IsA("RemoteFunction")) then
 		game:GetService("VirtualInputManager"):SendKeyEvent(isDown, key, false, game)
 		return
@@ -51,7 +52,6 @@ function TopiSkillKey(isDown, key)
 	if not isDown then
 		return
 	end
-	-- gui vi tri quai cho vu khi dang cam truoc khi ban
 	local tool = character:FindFirstChildOfClass("Tool")
 	local aim = tool and tool:FindFirstChild("RemoteEvent")
 	local pos = getgenv().AimPos
@@ -62,13 +62,12 @@ function TopiSkillKey(isDown, key)
 		pcall(remote.InvokeServer, remote, key, false)
 	end)
 end
--- Game update: ngoi thuyen thi camera bi dat vao BoatCameraFocus -> tra ve player
 do
 	local RunService = game:GetService("RunService")
 	local player = game:GetService("Players").LocalPlayer
 	local NAME = "TopiHubBoatCamera"
 	pcall(function()
-		RunService:UnbindFromRenderStep(NAME) -- tranh bind trung khi chay lai script
+		RunService:UnbindFromRenderStep(NAME)
 	end)
 	RunService:BindToRenderStep(NAME, Enum.RenderPriority.Camera.Value - 1, function()
 		local camera = workspace.CurrentCamera
@@ -82,7 +81,6 @@ do
 		end
 	end)
 end
--- vua ngoi ghe lai thuyen thi dung tween player
 do
 	local player = game:GetService("Players").LocalPlayer
 	local function watch(character)
@@ -92,12 +90,11 @@ do
 				if not humanoid.Sit then
 					return
 				end
-				task.wait() -- cho ServerSeatWeld kip xuat hien
+				task.wait()
 				local seat = GetSeatPart(humanoid)
 				if not seat or seat.Name ~= "VehicleSeat" then
 					return
 				end
-				-- vua ngoi ghe lai: dung tween dang chay de khong bi keo khoi ghe
 				pcall(function()
 					TweenManager.CancelCurrent()
 				end)
@@ -115,8 +112,6 @@ do
 	end
 	player.CharacterAdded:Connect(watch)
 end
--- Game update: ngoi thuyen thi Humanoid.Sit = true nhung SeatPart = nil
--- -> tim ghe tren thuyen gan nhan vat nhat
 function GetSeatPart(hum)
 	if not hum then
 		return nil
@@ -136,7 +131,6 @@ function GetSeatPart(hum)
 	local welded
 	local function check(seat)
 		if seat and seat:IsA("BasePart") then
-			-- game moi: ServerSeatWeld nam trong ghe, Part1 = HumanoidRootPart
 			local weld = seat:FindFirstChild("ServerSeatWeld")
 			if weld and weld.Part1 == root then
 				welded = seat
@@ -630,7 +624,6 @@ function ReadSetting(tries)
 	end
 end
 Settings = ReadSetting()
--- Mac dinh: chi gan khi chua co gia tri da luu
 for k, v in pairs({
 	["Attack No Animation "] = true,
 	["Bring Mob Count"] = 10,
@@ -666,7 +659,6 @@ end
 function TRexAuraOn()
 	return Settings ~= nil and Settings["Aura T-rex"] == true
 end
--- Ice / Light khong can ha Y xuong 15, dung Y farm binh thuong
 function IsIceLightFruit()
 	local ok, name = pcall(NameWeapon, "Blox Fruit")
 	return ok and (name == "Ice-Ice" or name == "Light-Light")
@@ -717,7 +709,6 @@ function BuddhaFarmY()
 	end
 	return 30
 end
--- Vi tri dung farm theo toa do the gioi: X/Z = X/Z cua mob, Y = Y that cua mob + yOffset
 function FarmCF(root, yOffset)
 	local p = root.Position
 	return CFrame.new(p.X, p.Y + yOffset, p.Z)
@@ -998,8 +989,6 @@ function BF_LoadUILibrary()
 		lastErr = "run: " .. tostring(lib)
 		return nil
 	end
-	-- Uu tien cache: tao UI ngay lap tuc, khong phai doi GitHub (cham / rate limit se retry toi ~10s).
-	-- Cache duoc cap nhat ngam cho lan chay sau.
 	local okc0, cached0 = pcall(readfile, CACHE)
 	if okc0 then
 		local lib0 = build(cached0)
@@ -1699,7 +1688,6 @@ getgenv().TopiTranslator = (function()
 				end
 			end
 		end
-		-- mau cu the (dai hon) duoc thu truoc
 		table.sort(patterns, function(x, y)
 			return x.len > y.len
 		end)
@@ -1719,7 +1707,6 @@ getgenv().TopiTranslator = (function()
 				end))
 			end
 		end
-		-- dang "Ten: noi dung": dich phan noi dung
 		local head, tail = text:match("^(.-: )(.+)$")
 		local r = tail and translate(tail)
 		if r then
@@ -3994,7 +3981,6 @@ function TopiHub.Hop(name, stop, getList)
 		else
 			list = TopiHub.Fetch(name)
 		end
-		-- ban lien tiep nhieu server, server day/chet thi 1s sau thu cai tiep theo
 		local sent = 0
 		while list and sent < TopiHub.Batch do
 			if stopped() then
@@ -5549,14 +5535,12 @@ local function o(V)
 	end
 	return false
 end
--- ===== Portal (Sea1/Sea2/Sea3): dung Portal-Portal khi skill hoi, dich ngoai 2500 quanh player =====
--- Pos portal: l.Sea1 da cap nhat; l.Sea2 / l.Sea3 van la pos CU, can cap nhat sau
 do
-	local SKIP_RANGE = 2500   -- dich trong 2500 quanh player: khong can portal
-	local ARRIVE_RADIUS = 500 -- coi nhu da toi: gan dich hoac gan pos dao
-	local SPOT_RANGE = 3000   -- pos portal phai nam trong 3000 quanh dich (dich o vung khac vd Submerged thi nhuong submarine)
+	local SKIP_RANGE = 2500
+	local ARRIVE_RADIUS = 500
+	local SPOT_RANGE = 3000
 	local WAIT_TIMEOUT = 10
-	local LIFT_Y = 100        -- nang len sau khi toi noi de khong bi keo nguoc
+	local LIFT_Y = 100
 	local RunService = game:GetService("RunService")
 	local state = { busy = false, retryAt = 0 }
 
@@ -5565,7 +5549,6 @@ do
 		return (c and c:FindFirstChild("Portal-Portal")) or t.Backpack:FindFirstChild("Portal-Portal")
 	end
 
-	-- pos dao (portal) gan dich nhat
 	local function pickSpot(mapName, targetPos)
 		local bName, bPos, bDist
 		for name, pos in pairs(l[mapName] or {}) do
@@ -5577,7 +5560,6 @@ do
 		return bName, bPos, bDist
 	end
 
-	-- giu player lo lung tren khong (khong roi lai xuong ghe)
 	local function hover(hrp)
 		if not hrp:FindFirstChild("FloatForce") then
 			local bv = Instance.new("BodyVelocity")
@@ -5589,7 +5571,6 @@ do
 		end
 	end
 
-	-- roi ghe: nhay ra, tat ghe (client), nang len Y va giu tren khong
 	local function leaveSeat(hum, hrp)
 		local seat = hum.SeatPart
 		if not seat and not hum.Sit then
@@ -5617,17 +5598,15 @@ do
 		return true
 	end
 
-	-- dung tween (ca boat tween), roi ghe thuyen neu dang ngoi
 	local function stopAndDismount(hum, hrp)
 		TweenManager.CancelTweenOnly()
 		if leaveSeat(hum, hrp) then
 			task.wait(0.1)
-			leaveSeat(hum, hrp) -- lo bi ngoi lai ghe thi roi lan nua
+			leaveSeat(hum, hrp)
 		end
 		hover(hrp)
 	end
 
-	-- Tra ve true neu dang/da xu ly portal (caller phai return, khong tween nua)
 	getgenv().PortalStep = function(hrp, targetPos)
 		if state.busy then
 			return true
@@ -5659,7 +5638,6 @@ do
 		elseif viaPortal >= direct then
 			return false
 		end
-		-- skill chua hoi: tra false de tween boat (neu bat) / tween thuong chay tiep
 		if not _() then
 			return false
 		end
@@ -5677,7 +5655,6 @@ do
 				state.retryAt = tick() + 2
 				return
 			end
-			-- dung im toi khi toi noi, roi nang len +LIFT_Y ngay
 			local deadline = tick() + WAIT_TIMEOUT
 			local arrived = false
 			repeat
@@ -5687,7 +5664,7 @@ do
 					break
 				end
 				if hum.SeatPart or hum.Sit then
-					leaveSeat(hum, r) -- bi hut vao ghe: nhay ra + nang len lai
+					leaveSeat(hum, r)
 				end
 				if (r.Position - spotPos).Magnitude < ARRIVE_RADIUS or (r.Position - targetPos).Magnitude < ARRIVE_RADIUS then
 					arrived = true
@@ -6078,7 +6055,6 @@ local function B(Z, C, J, F, skipBoat)
 	C = CFrame.new(C.Position) * (Z.CFrame - Z.CFrame.Position)
 	k.LastTP, k.LastCF = tick(), C
 	local dist = (C.Position - Z.Position).Magnitude
-	-- Chi teleport khi CHUA tween ma dich da trong 150 stud. Dang tween thi khong teleport.
 	local tweening = TweenManager.currentTween ~= nil and TweenManager.currentPart == Z
 	if dist <= F or (not tweening and dist <= 150) then
 		TweenManager.CancelTweenOnly()
@@ -7046,7 +7022,6 @@ function toTarget(P, e)
 	k.LastCall = tick()
 	local ownSeat = false
 	if Z and Z.Sit and not ownSeat then
-		-- dich la chinh chiec thuyen dang ngoi: giu nguyen, khong nhay ra
 		local seat = GetSeatPart(Z)
 		if seat and seat.Name == "VehicleSeat" and (P.Position - seat.Position).Magnitude <= 40 then
 			TweenManager.CancelCurrent()
@@ -7092,7 +7067,6 @@ function toTarget(P, e)
 			end
 		end
 	end
-	-- Ne skill Terrorshark: teleport thang len / xuong, khong tween
 	if not G and (getgenv().DodgeTero or getgenv().DodgeTeroDown) then
 		local cf = P
 		if getgenv().DodgeTero then
@@ -7100,7 +7074,6 @@ function toTarget(P, e)
 		else
 			getgenv().DodgeTeroDown = false
 		end
-		-- muc tieu qua xa thi de tween binh thuong
 		if (cf.Position - H.Position).Magnitude <= 500 then
 			TweenManager.CancelTweenOnly()
 			H.CFrame = cf
@@ -7134,8 +7107,6 @@ function toTarget(P, e)
 			end
 			return
 		end
-		-- Uu tien: portal -> submarine -> cong portal (Sea1Gate/Sea2Gate/Sea3Gate)
-		-- Dich dang di bang submarine (vao Submerged tu Tiki): portal toi Tiki (gan NPC) thay vi tween toi NPC
 		do
 			local portalTarget = P.Position
 			local subZone = Vector3.new(11538.599609375, -2154.7021484375, 9827.3125)
@@ -7145,7 +7116,7 @@ function toTarget(P, e)
 				and (subZone - H.Position).Magnitude > 3000
 				and getgenv().IsTikiBossKilled()
 			then
-				portalTarget = Vector3.new(-16269.4082, 23.9799957, 1371.66235) -- NPC submarine o Tiki
+				portalTarget = Vector3.new(-16269.4082, 23.9799957, 1371.66235)
 			end
 			if Settings["Use Portal Teleport"] and getgenv().PortalStep and getgenv().PortalStep(H, portalTarget) then
 				return
@@ -7355,7 +7326,6 @@ function toTarget(P, e)
 		H.CFrame = H.CFrame * CFrame.new(0, 20, 0)
 	end
 	if ReadyToDodge and getgenv().DodgeSkillMobActive and not G then
-		-- Ne skill mob: giu X/Z cua player luc bat dau ne, teleport thang len Y + 200, khong bam theo mob
 		getgenv().DodgeDescend = false
 		local anchor = getgenv().DodgeAnchor
 		if not anchor then
@@ -7370,7 +7340,6 @@ function toTarget(P, e)
 		return
 	end
 	do
-		-- Mob xong skill: teleport xuong Y farm, giu nguyen X/Z, lan goi sau moi bay theo mob
 		local anchor = getgenv().DodgeAnchor
 		if anchor and not ReadyToDodge then
 			getgenv().DodgeAnchor = nil
@@ -7665,8 +7634,6 @@ local function getIceLightNet()
 	end
 	return iceLightNet
 end
--- Attack cho Ice / Light: RegisterAttack(0) + RegisterHit(firstPart, hitList, id)
--- target: model mob (hoac BasePart neu targetIsPart); them cac mob song trong range quanh player
 getgenv().IceLightAttack = function(target, targetIsPart, range)
 	local n = getIceLightNet()
 	if not n then
@@ -7719,8 +7686,7 @@ getgenv().IceLightAttack = function(target, targetIsPart, range)
 	n.rh:FireServer(firstPart, hitList, id)
 	return true
 end
-do -- khoi M1 fruit: bao local lai de khong vuot gioi han 200 local cua chunk chinh
--- M1 fruit: ban RemoteEvent LeftClickRemote luan phien vao mob trong range
+do
 local FRUIT_RANGE, FRUIT_DELAY, FRUIT_COMBO = 60, 0.1, 1
 local fruitIndex, fruitLast = 0, 0
 getgenv().FindFruitRemote = function(container)
@@ -7736,7 +7702,6 @@ getgenv().FindFruitRemote = function(container)
 		end
 	end
 end
--- aimPos: muc tieu du phong; aimOnly: chi ban vao aimPos (thuyen / sea beast)
 getgenv().FruitM1Fire = function(remote, root, aimPos, aimOnly)
 	if tick() - fruitLast < FRUIT_DELAY then
 		return true
@@ -7766,7 +7731,6 @@ getgenv().FruitM1Fire = function(remote, root, aimPos, aimOnly)
 	remote:FireServer(directions[fruitIndex], FRUIT_COMBO)
 	return true
 end
--- Gas-Gas / Blade-Blade giu cach danh rieng nhu cu
 local bladeCombo, bladeLast = 0, 0
 local gasTargets, gasScanned, gasIndex = {}, 0, 0
 local specialLast = 0
@@ -7793,7 +7757,6 @@ local function mobsInRange(origin, range)
 	end
 	return found
 end
--- aimPos co gia tri: farm ban vao muc tieu; nil: aura tu tim mob
 getgenv().FruitSpecialM1 = function(tool, root, aimPos)
 	local remote = tool:FindFirstChild("LeftClickRemote")
 	local isGas = tool.Name == "Gas-Gas"
@@ -7840,7 +7803,7 @@ getgenv().FruitSpecialM1 = function(tool, root, aimPos)
 	end
 	return true
 end
-end -- (het khoi M1 fruit: dong scope de khong vuot gioi han 200 local)
+end
 local function m(E, l, Q)
 	local d = t.Character
 	local root = d and (d.PrimaryPart or d:FindFirstChild("HumanoidRootPart"))
@@ -7858,12 +7821,10 @@ local function m(E, l, Q)
 	if not pos then
 		return false
 	end
-	-- bao cho Aura Fruit biet farm dang dung fruit -> Aura Fruit tam dung
 	getgenv().__FruitFarmAt = tick()
 	local fruitName = NameWeapon("Blox Fruit")
 	local held = fruitName and d:FindFirstChild(fruitName)
 	if fruitName == "Light-Light" then
-		-- farm co the dang cam vu khi khac: phai cam Light len thi TAP moi ra don
 		if not held then
 			equiptool(fruitName)
 			task.wait(0.04)
@@ -7896,7 +7857,6 @@ local function m(E, l, Q)
 		end
 		return getgenv().FruitM1Fire(remote, root, pos, Q)
 	end
-	-- fruit khong co LeftClickRemote: giu cach cu (TAP)
 	if not held then
 		return false
 	end
@@ -8137,7 +8097,6 @@ do
 			return m.Engine
 		end
 		if m:FindFirstChild("HealthBBG") then
-			-- Sea Beast co the khong co HumanoidRootPart truc tiep
 			return SeaBeastRoot(m)
 		end
 	end
@@ -8559,7 +8518,6 @@ function __BringPullStep(dt)
 			local dist = delta.Magnitude
 			local v = mobRoot.AssemblyLinearVelocity
 			if dist > 0.05 then
-				-- teleport thẳng mob tới pos (giữ nguyên hướng xoay của mob)
 				mobRoot.CFrame = CFrame.new(d.pos) * (mobRoot.CFrame - mobRoot.CFrame.Position)
 			end
 			mobRoot.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0)
@@ -8577,7 +8535,6 @@ getgenv().__BF_BringConn = (getgenv().__BF_Track or function(c) return c end)(
 	end)
 )
 function BringMob(Q)
-	-- Farm dungeon: toggle Bring Mob van giu nguyen nhung khong chay logic bring
 	if not Settings["Bring Mob"] or Settings["Auto Attack Dungeon"] or not Q or not Q.Parent then
 		return
 	end
@@ -8721,7 +8678,6 @@ SettingFarmMainSection.CreateToggle(
 	end
 )
 do
-	-- Aura Fruit
 	local LP = game:GetService("Players").LocalPlayer
 	local DELAY, RANGE = 0.04, 60
 
@@ -8739,7 +8695,6 @@ do
 		if not remote then
 			return
 		end
-		-- Ice / Light danh bang RegisterHit rieng
 		if tool.Name == "Light-Light" then
 			if not char:FindFirstChildOfClass("Tool") then
 				equiptool(tool.Name)
@@ -8769,7 +8724,6 @@ do
 		task.spawn(function()
 			while auraToken == myToken and Settings["Aura T-rex"] do
 				local delay = DELAY
-				-- Tam nhuong luot khi tinh nang farm khac dang dung M1 fruit
 				if tick() - (getgenv().__FruitFarmAt or 0) >= 0.6 then
 					local ok, result = pcall(fruitAura)
 					if not ok then
@@ -8931,7 +8885,6 @@ SettingFarmMainSection.CreateToggle(
 	end
 )
 game:GetService("Workspace").Enemies.DescendantAdded:Connect(function(descendant)
-	-- Cake Prince (Katakuri) luon ne, khong can bat "Auto Dodge Skill Mobs"
 	local flag = AttackingMob and AttackingMob.Parent and not Doding
 		and (AttackingMob.Name == "Cake Prince" or Settings["Auto Dodge Skill Mobs"])
 	if flag then
@@ -9656,7 +9609,6 @@ function CFrameQuest()
 	getgenv().questpoint.SkyExp1Quest = CFrame.new(-7857.28516, 5544.34033, -382.321503)
 end
 local function B(C)
-	-- Chọn NPC có quest cao nhất đủ level (bỏ qua boss quest: Task count <= 1)
 	local bestNpc, bestLevel, best = nil, -1, nil
 	for _, r in pairs(Z.Data.NPCList) do
 		if not table.find(V, r.InternalQuestName) then
@@ -9686,7 +9638,6 @@ local function B(C)
 		return {}
 	end
 
-	-- Multi quest / 1 NPC: xoay vòng qua tất cả quest đủ level của NPC đó
 	local levelFarmOn = Settings["Start Farm"]
 		and (Settings["Select Method Farm"] == nil or Settings["Select Method Farm"] == "Level Farm")
 	if not levelFarmOn then
@@ -9955,7 +9906,6 @@ function FarmMastery(V)
 	if C == "Gun" and (t.Character:FindFirstChild(J)) then
 		local gunTool = t.Character:FindFirstChild(J)
 		if J == "Skull Guitar" and getgenv().ClickWorldPos then
-			-- Skull Guitar: click vao mob giong luc pha cay / pha binh (thay vi ban remote TAP)
 			local cd = gunTool:FindFirstChild("Cooldown")
 			getgenv().ClickWorldPos(V.HumanoidRootPart.Position, (cd and tonumber(cd.Value)) or 0.3)
 		elseif not (getgenv().ShootAllGun and getgenv().ShootAllGun(V.HumanoidRootPart, gunTool)) then
@@ -10019,8 +9969,6 @@ function DetectMobAura()
 end
 getgenv().StackFarm = true
 getgenv().YPosFruit = 10
--- Game moi chi co Main.SkillsLayer.Panel.SkillList (skill cua vu khi DANG CAM).
--- Dung mot bang gia theo cau truc cu Skills[ten vu khi][Z].Title/Cooldown de moi chuc nang dung chung.
 TopiSkillMirror = Instance.new("Folder")
 TopiSkillSeen, TopiHeld, TopiHeldSince = {}, nil, 0
 local function topiSync()
@@ -10030,7 +9978,6 @@ local function topiSync()
 	if name ~= TopiHeld then
 		TopiHeld, TopiHeldSince = name, tick()
 	end
-	-- vu khi khong cam qua 4 giay: coi nhu da hoi, lan cam toi se doc lai that
 	for _, folder in ipairs(TopiSkillMirror:GetChildren()) do
 		if folder.Name ~= name and tick() - (TopiSkillSeen[folder.Name] or 0) > 4 then
 			for _, frame in ipairs(folder:GetChildren()) do
@@ -10042,7 +9989,6 @@ local function topiSync()
 	for _, part in ipairs({ "Main", "SkillsLayer", "Panel", "SkillList" }) do
 		list = list and list:FindFirstChild(part)
 	end
-	-- doi 0.15s sau khi cam de giao dien kip doi sang vu khi moi
 	if not name or not list or tick() - TopiHeldSince < 0.15 then
 		return
 	end
@@ -10078,7 +10024,6 @@ local function topiSync()
 		end
 		frame.Title.Text = item[2].Text
 		frame.Title.TextColor3 = item[2].TextColor3
-		-- be ngang 0 = da hoi; khac 0 = dang hoi
 		frame.Cooldown.Size = UDim2.new(item[3].Size.X.Scale == 0 and 0 or 0.5, 0, 1, -1)
 	end
 end
@@ -10098,7 +10043,6 @@ task.spawn(function()
 	end
 end)
 function CheckCDSkillTransformation(V, H)
-	-- chua cai "Select Skills" cho loai vu khi nay: cho phep moi skill (truoc day bi loi nil)
 	if type(H) ~= "table" then
 		H = { Z = true, X = true, C = true, V = true, F = true }
 	end
@@ -10260,7 +10204,6 @@ end
 	}
 end)()
 function SpecialHop(name, stop, getList)
-	-- cho map/boss load xong sau khi vao server
 	if tick() - TopiHub.Started < 3 or CheckIsplayingRaid() then
 		return
 	end
@@ -10271,7 +10214,6 @@ function BF_GoodMoon()
 	if moon == "Next Night" then
 		return true
 	end
-	-- trang tron ket thuc luc 5h, 1h trong game = 1 phut: con > 2 phut
 	return moon == "Full Moon" and (hour >= 12 or hour < 3)
 end
 function BF_MirageMoonList()
@@ -10508,8 +10450,6 @@ function FarmMethod()
 					wait(0.4)
 				end
 			else
-				-- [Topi] Het mob: bay toi spawn point (dung Y cua spawn) -> doi 0.4s -> teleport len Y+30
-				-- -> bay toi spawn point ke tiep -> lap lai toi khi co mob.
 				local root = t.Character and t.Character:FindFirstChild("HumanoidRootPart")
 				if not root then
 					return
@@ -10530,7 +10470,6 @@ function FarmMethod()
 				end
 				Y = Y or DetectPartSpawnMob(f, true)
 				if Y then
-					-- 1) bay toi spawn point (Y - 2), timeout 15s de khong ket
 					local t0 = os.clock()
 					repeat
 						task.wait()
@@ -10543,9 +10482,7 @@ function FarmMethod()
 						or not Settings["Start Farm"]
 						or not StackFarm
 					if root and not DetectMob(f) and Settings["Start Farm"] and StackFarm then
-						-- 2) doi 0.4s o spawn point
 						wait(0.4)
-						-- 3) neu van chua co mob -> teleport len Y + 30
 						if not DetectMob(f) then
 							root = t.Character and t.Character:FindFirstChild("HumanoidRootPart")
 							if root then
@@ -10553,12 +10490,10 @@ function FarmMethod()
 							end
 						end
 					end
-					-- danh dau da ghe qua spawn nay; vong lap sau se bay toi spawn ke tiep
 					if not Y:FindFirstChild("Ignored") then
 						Instance.new("IntValue", Y).Name = "Ignored"
 					end
 				else
-					-- da ghe het spawn point ma chua co mob: reset va quet lai tu dau
 					DeleteIgnoredMobSpawn()
 				end
 			end
@@ -11974,13 +11909,12 @@ end
 ChristmasSection = FarmotherMain.CreateSection("Christmas Event")
 do
 	local TOGGLE = "Auto Farm ChristmasGiftBoxes"
-	local ATTACK_DISTANCE = 15 -- khoang cach bat dau danh
-	local BOX_TIMEOUT = 15 -- danh qua lau khong vo thi bo qua hop do
-	local SKIP_TIME = 60 -- bo qua hop bi loi trong bao lau (giay)
+	local ATTACK_DISTANCE = 15
+	local BOX_TIMEOUT = 15
+	local SKIP_TIME = 60
 	local skipped = setmetatable({}, { __mode = "k" })
 	local loopToken = 0
 
-	-- RE/RegisterAttack + RE/RegisterHit (cung dinh dang voi IceLightAttack)
 	local function sendHit(box, part)
 		local net = game:GetService("ReplicatedStorage").Modules.Net
 		local attack = net:FindFirstChild("RE/RegisterAttack")
@@ -12039,8 +11973,8 @@ do
 		return Settings[TOGGLE] and loopToken == token and StackFarmOther
 	end
 
-	local MOB_RANGE = 500 -- pham vi quanh player
-	local MOB_NAMES = { "Snowman", "Sweet Thief", "Raid Elf" } -- chi farm cac mob nay
+	local MOB_RANGE = 500
+	local MOB_NAMES = { "Snowman", "Sweet Thief", "Raid Elf" }
 
 	local function isEventMob(mob)
 		for _, name in ipairs(MOB_NAMES) do
@@ -12090,7 +12024,6 @@ do
 			or not IsMobAlive(mob)
 	end
 
-	-- theo doi thong bao "Obtained <Candy>" de chuyen sang hop khac
 	local lastCandy = 0
 	do
 		local function checkText(label)
@@ -12124,7 +12057,7 @@ do
 
 	local function farmBox(box, part, token)
 		local attackStart
-		local engagedAt -- thoi diem bat dau danh hop nay
+		local engagedAt
 		local lastHits = box:GetAttribute("GiftBoxHits") or 0
 		repeat
 			task.wait()
@@ -12134,11 +12067,9 @@ do
 			if not root or not humanoid or humanoid.Health <= 0 then
 				return
 			end
-			-- thay mob noel thi bo hop de farm mob (khong dua hop vao skipped)
 			if getNearbyMob() then
 				return
 			end
-			-- dung ngang hop va quay mat vao hop
 			toTarget(CFrame.lookAt(part.Position + Vector3.new(0, 1, 4), part.Position), true)
 			if (part.Position - root.Position).Magnitude <= ATTACK_DISTANCE then
 				attackStart = attackStart or tick()
@@ -12147,7 +12078,6 @@ do
 				if melee then
 					equiptool(melee)
 				end
-				-- hop qua khong co Humanoid nen gui hit thang vao BoxBody
 				sendHit(box, part)
 				task.wait(0.3)
 				if getNearbyMob() then
@@ -12156,11 +12086,10 @@ do
 				local hits = box:GetAttribute("GiftBoxHits") or 0
 				if hits ~= lastHits then
 					lastHits = hits
-					attackStart = tick() -- con an hit thi tiep tuc danh
+					attackStart = tick()
 					print("[Christmas] Hits:", hits, "State:", box:GetAttribute("GiftBoxState"))
 				end
 				if lastCandy >= engagedAt then
-					-- da nhan Candy tu hop nay -> bay sang hop khac
 					skipped[box] = tick() + SKIP_TIME
 					return
 				end
@@ -12190,7 +12119,6 @@ do
 						if not StackFarmOther then
 							return
 						end
-						-- co mob event trong 150 stud thi farm truoc, het moi quay lai dap hop
 						local mob = getNearbyMob()
 						if mob then
 							farmMob(mob, token)
@@ -12200,7 +12128,6 @@ do
 						if box then
 							farmBox(box, part, token)
 							if not box.Parent then
-								-- cho mob spawn sau khi hop vo
 								local waitStart = tick()
 								while isRunning(token) and tick() - waitStart < 1.5 and not getNearbyMob() do
 									task.wait(0.1)
@@ -12219,19 +12146,19 @@ do
 end
 do
 	local TOGGLE = "Auto Christmas Chimney"
-	local ARRIVE = 8 -- coi nhu da toi noi
-	local NEAR_RING = 150 -- player cach misc trong pham vi nay thi moi bay toi
-	local CHIMNEY_OFFSET = Vector3.new(0, 5, 0) -- bay cao hon ong khoi 5
-	local ISLAND_MARGIN = 50 -- noi rong vung dao moi phia
+	local ARRIVE = 8
+	local NEAR_RING = 150
+	local CHIMNEY_OFFSET = Vector3.new(0, 5, 0)
+	local ISLAND_MARGIN = 50
 	local STEP_DELAY = 0.2
 	local loopToken = 0
-	local CLEAR_TIME = 3 -- het mob bao lau thi coi nhu phong da xong
-	local SKIP_CHIMNEY = 60 -- bo qua ong khoi vua vao trong bao lau (giay)
-	local visited = {} -- { pos, expire }
+	local CLEAR_TIME = 3
+	local SKIP_CHIMNEY = 60
+	local visited = {}
 	local roomDone = false
 	local cannonDone = false
-	local lastChimney -- ong khoi vua bay toi
-	local TELEPORT_JUMP = 100 -- vi tri nhay xa hon muc nay = game da dich chuyen
+	local lastChimney
+	local TELEPORT_JUMP = 100
 	local idleSince
 
 	local function isVisited(pos)
@@ -12309,7 +12236,6 @@ do
 		return (getNearest(workspace:FindFirstChild("ChristmasTalkRings"), "MISC."))
 	end
 
-	-- gia lap click chuot trai 1 lan (khong truyen toa do thi click giua man hinh)
 	local function clickOnce(x, y)
 		local input = game:GetService("VirtualInputManager")
 		local size = workspace.CurrentCamera.ViewportSize
@@ -12319,7 +12245,6 @@ do
 		input:SendMouseButtonEvent(x, y, 0, false, game, 1)
 	end
 
-	-- GUI dang hien that su (tat ca cha deu Visible / Enabled)
 	local function isShown(obj)
 		while obj do
 			if obj:IsA("GuiObject") and not obj.Visible then
@@ -12366,7 +12291,6 @@ do
 		clickOnce(center.X, center.Y)
 	end
 
-	-- boc o xanh quanh nut roi nhan Enter
 	local function selectAndEnter(button)
 		local gs = game:GetService("GuiService")
 		local input = game:GetService("VirtualInputManager")
@@ -12389,7 +12313,6 @@ do
 
 	local MOB_RANGE = 500
 
-	-- chi lay mob "Bandit", "Desert Bandit", "Sky Bandit", "Snowman", "Jack o' Lantern", "rip_return" (bo phan [Lv. x]), khong lay "Snow Bandit"
 	local function getBandit()
 		local enemies = workspace:FindFirstChild("Enemies")
 		local root = getRoot()
@@ -12430,7 +12353,6 @@ do
 			or not IsMobAlive(mob)
 	end
 
-	-- trang thoai hien tai lay tu DialogueController cua game
 	local function getController()
 		local ok, controller = pcall(require, game:GetService("ReplicatedStorage").DialogueController)
 		if not ok or not controller.Active then
@@ -12441,7 +12363,6 @@ do
 		return controller, stack and stack[#stack]
 	end
 
-	-- click vao hoi thoai bang moi cach co the
 	local function pressDialogue(window)
 		clickWindow(window)
 		if firesignal then
@@ -12454,7 +12375,6 @@ do
 		end
 	end
 
-	-- DialogueWindow con hien thi bat buoc click cho toi khi bien mat
 	local function dismissDialogue(token)
 		local start = tick()
 		local lastClose = tick()
@@ -12488,7 +12408,6 @@ do
 						end
 					end
 					pressDialogue(window)
-					-- click mai khong mat thi dong bang DialogueController
 					if controller and tick() - lastClose >= 8 then
 						lastClose = tick()
 						pcall(controller.close)
@@ -12497,23 +12416,21 @@ do
 				task.wait(0.15)
 			end
 		end
-		return isRunning(token) and not getDialogue() -- true = hoi thoai da bien mat
+		return isRunning(token) and not getDialogue()
 	end
 
-	-- mo hoi thoai roi xu ly cho toi khi no bien mat
 	local function talk(token)
 		local start = tick()
 		while isRunning(token) and not getDialogue() do
 			if tick() - start >= 10 or getBandit() then
 				return false
 			end
-			clickOnce() -- click de mo hoi thoai
+			clickOnce()
 			task.wait(0.7)
 		end
 		return dismissDialogue(token)
 	end
 
-	-- in trang thai ra F9, khong lap lai cung 1 dong
 	local lastLog
 	local function log(message)
 		if message ~= lastLog then
@@ -12532,7 +12449,6 @@ do
 			end
 			local offset = pos - root.Position
 			local flat = Vector3.new(offset.X, 0, offset.Z).Magnitude
-			-- toi noi; hoac bi vat can / lech do cao thi qua 4s va da gan cung tinh la toi
 			if (flat <= arrive and math.abs(offset.Y) <= 15) or (tick() - start >= 4 and offset.Magnitude <= 30) then
 				return true
 			end
@@ -12548,7 +12464,6 @@ do
 		return root ~= nil and ring ~= nil and (ring - root.Position).Magnitude <= NEAR_RING
 	end
 
-	-- player co dang nam trong vung cua model dao workspace.Map.CandyCane khong
 	local function isOnIsland()
 		local root = getRoot()
 		local map = workspace:FindFirstChild("Map")
@@ -12565,7 +12480,6 @@ do
 
 	local lastJump = 0
 
-	-- fire ChimneyJump cho ong khoi dang dung (toi da 5s 1 lan)
 	local function jumpChimney(chimney)
 		if tick() - lastJump < 5 then
 			return
@@ -12590,7 +12504,6 @@ do
 		log("khong tim thay Mouth cua ong khoi")
 	end
 
-	-- bay toi ong khoi (+5 Y) roi dung; bo ngang neu da toi gan misc
 	local function goChimney(token)
 		local chimney = getChimney()
 		if not chimney then
@@ -12617,9 +12530,8 @@ do
 		end
 	end
 
-	local RING_DISTANCE = 5 -- dung cach tam misc bao nhieu stud
+	local RING_DISTANCE = 5
 
-	-- diem cach tam misc 5 stud, nam ve phia player dang dung
 	local function getRingStand(ring)
 		local root = getRoot()
 		local offset = root and Vector3.new(root.Position.X - ring.X, 0, root.Position.Z - ring.Z)
@@ -12663,7 +12575,6 @@ do
 		idleSince = nil
 	end
 
-	-- lay object trong ChimneyRoom neu player dang o gan do
 	local function getRoomObject(name)
 		local map = workspace:FindFirstChild("Map")
 		local rooms = map and map:FindFirstChild("ChristmasChimneyRooms")
@@ -12677,7 +12588,6 @@ do
 		return nil
 	end
 
-	-- event CannonSeat: ngoi -> RoomHouse Freed -> noi chuyen voi MISC
 	local function runCannon(token)
 		local seat, seatPos = getRoomObject("CannonSeat")
 		log("event CannonSeat: dang bay toi ghe")
@@ -12712,7 +12622,6 @@ do
 		end
 	end
 
-	-- bay ra ExitZone, cho 3s roi tim ong khoi khac
 	local function leaveRoom(token)
 		local map = workspace:FindFirstChild("Map")
 		local rooms = map and map:FindFirstChild("ChristmasChimneyRooms")
@@ -12728,7 +12637,6 @@ do
 				return
 			end
 			local distance = (exit - root.Position).Magnitude
-			-- toi noi, hoac game da dich chuyen ra ngoai (khong bay nguoc lai)
 			if distance <= ARRIVE or (lastDistance and distance - lastDistance > TELEPORT_JUMP) then
 				break
 			end
@@ -12771,7 +12679,6 @@ do
 							log("dang tam dung vi farm khac (StackFarmOther = false)")
 							return
 						end
-						-- dang o misc va phong chua xong thi de runRoom xu ly de con fire remote
 						if getDialogue() and (roomDone or not isNearRing()) then
 							dismissDialogue(token)
 							return
@@ -12827,7 +12734,6 @@ do
 		local data
 		local lastFetch = 0
 		while getgenv().__SantaStatusToken == token do
-			-- goi server 5s 1 lan, dem nguoc cap nhat moi giay
 			if tick() - lastFetch >= 5 then
 				lastFetch = tick()
 				local ok, result = pcall(function()
@@ -15044,7 +14950,6 @@ StatusHiddenBoss = HiddenEventSection.CreateLabel({ Title = "Title Awakened Boss
 		if not Settings["Hop Server For Secret Quest"] then
 			return false
 		end
-		-- ở server ít nhất 60s và giãn 60s giữa 2 lần hop
 		if tick() - HiddenEvent.joinedAt < 60 or tick() - (HiddenEvent.hopAt or 0) < 60 then
 			return false
 		end
@@ -15060,7 +14965,6 @@ StatusHiddenBoss = HiddenEventSection.CreateLabel({ Title = "Title Awakened Boss
 			return false
 		end
 		HiddenEvent.hopAt = tick()
-		-- skip được lưu ra file, phải xóa trước khi hop để server mới kiểm tra lại từ đầu
 		for _, quest in ipairs(HiddenQuests) do
 			HiddenEvent.skipped[quest.Name] = nil
 			if HiddenEvent.waiting then
@@ -18600,7 +18504,6 @@ function TeleportSeaEvents(V)
 	if not V then
 		return
 	end
-	-- Aura Fruit bat -> dung Y cua "Use Click M1 Fruit For Sea Event", bat ke weapon / Dragonstorm / Skull Guitar
 	local fruitY = Settings["Use Click M1 Fruit For Sea Event"] or TRexAuraOn()
 	if V:FindFirstChild("Engine") and (V:FindFirstChild("Health")) and V.Health.Value > 0 then
 		local y = fruitY and -25 or -15
@@ -18610,7 +18513,6 @@ function TeleportSeaEvents(V)
 	local root = V.Name == "SeaBeast1" and SeaBeastRoot(V)
 	if root then
 		local pos = root.Position
-		-- thap hon ban cu 50 (200 -> 150, 140 -> 90), khong bao gio xuong duoi Y 30
 		local farmY = 90
 		if math.abs(pos.Y + 60) <= 175 then
 			farmY = math.max(pos.Y + 150, 30)
@@ -20956,8 +20858,6 @@ local function ClickCardButton(btn)
 	if size.X <= 0 or size.Y <= 0 then
 		return false
 	end
-	-- Chon bang GuiService.SelectedObject + phim Return (nhu chon phe):
-	-- khong phu thuoc toa do chuot nen UI/vat chan o tren van pick duoc
 	local gs = game:GetService("GuiService")
 	local vim = game:GetService("VirtualInputManager")
 	local ok = pcall(function()
@@ -20969,7 +20869,6 @@ local function ClickCardButton(btn)
 		vim:SendKeyEvent(false, "Return", false, btn)
 		task.wait(0.1)
 	end)
-	-- bo khung chon mau xanh
 	pcall(function()
 		if gs.SelectedObject == btn then
 			gs.SelectedObject = nil
@@ -21352,7 +21251,6 @@ game.workspace._WorldOrigin.ChildAdded:Connect(function(y)
 end)
 getgenv().PosDodgeskill = 0
 function AddAnimationSeabeastPlayed(y)
-	-- SeaBeast khong co Humanoid: tim Animator (hoac AnimationController), cho toi da 5s
 	local source
 	local start = tick()
 	repeat
@@ -21442,9 +21340,8 @@ SettingSeaEventSection.CreateToggle(
 		SaveSettings("Tween Until Have Sea Event", l)
 	end
 )
--- gioi han quay lai: vong tron tam = cho mua thuyen, di qua diem (-20548, Y, 62939)
 TopiSeaLimit = { Center = Vector3.new(-16204.08, 0, 479.23) }
-TopiSeaLimit.Radius = (Vector3.new(-20548, 0, 62939) - TopiSeaLimit.Center).Magnitude -- ~62611 stud
+TopiSeaLimit.Radius = (Vector3.new(-20548, 0, 62939) - TopiSeaLimit.Center).Magnitude
 function TopiSeaLimit.Check(returning)
 	local char = game:GetService("Players").LocalPlayer.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -21455,7 +21352,7 @@ function TopiSeaLimit.Check(returning)
 	local d = Vector3.new(hrp.Position.X - c.X, 0, hrp.Position.Z - c.Z).Magnitude
 	if d >= TopiSeaLimit.Radius then
 		return true
-	elseif d <= TopiSeaLimit.Radius * 0.52 then -- quay ve toi day thi di tiep
+	elseif d <= TopiSeaLimit.Radius * 0.52 then
 		return false
 	end
 	return returning
@@ -21546,14 +21443,12 @@ end
 local function flatDist(a, b)
 	return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude
 end
--- Game update: server giu quyen dieu khien thuyen -> lai thuyen bang phim di chuyen
--- W: tien, S: lui, A/D: queo. Co do vat can phia truoc (da, tuong, dao) de ne.
 function manageTween(J, F, q, c, lvl)
 	if not J or not J:IsA("BasePart") or typeof(F) ~= "CFrame" then
 		return
 	end
 	c = c or "TweenBoat"
-	local ARRIVE = 60 -- cach dich bao nhieu thi dung
+	local ARRIVE = 60
 
 	local function flatOffset()
 		return Vector3.new(F.Position.X - J.Position.X, 0, F.Position.Z - J.Position.Z)
@@ -21572,14 +21467,13 @@ function manageTween(J, F, q, c, lvl)
 	end
 	if getgenv().__BoatDrive then
 		pcall(function()
-			getgenv().__BoatDrive:Cancel() -- chi mot bo lai duoc giu phim
+			getgenv().__BoatDrive:Cancel()
 		end)
 	end
 
 	local input = game:GetService("VirtualInputManager")
 	local held = {}
 	local function setKey(key, down)
-		-- dang giu thi 0.5s gui lai 1 lan, phong game tu nha phim
 		if down then
 			if not held[key] or tick() - held[key] >= 0.5 then
 				held[key] = tick()
@@ -21643,16 +21537,15 @@ function manageTween(J, F, q, c, lvl)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.IgnoreWater = true
-	params.RespectCanCollide = true -- bo qua hieu ung, vung khong va cham
+	params.RespectCanCollide = true
 
-	local RAYS = 144 -- so tia quet (moi 2.5 do)
-	local RANGE = 500 -- tam quet quanh thuyen (ban kinh)
-	local SCAN_MIN_Y, SCAN_MAX_Y, SCAN_STEP = 0, 100, 10 -- chieu cao quet (Y the gioi)
-	local CELL = 20 -- kich thuoc o ban do
-	local HORIZON = 400 -- ve duong truoc toi da
-	local MEMORY = 30 -- nho vat can bao lau (giay)
+	local RAYS = 144
+	local RANGE = 500
+	local SCAN_MIN_Y, SCAN_MAX_Y, SCAN_STEP = 0, 100, 10
+	local CELL = 20
+	local HORIZON = 400
+	local MEMORY = 30
 
-	-- ===== hinh ve (chi hien o may minh, khong bi tia quet trung) =====
 	local folder
 	local rayParts, pathParts = {}, {}
 	local function newLine(color, thickness)
@@ -21695,7 +21588,6 @@ function manageTween(J, F, q, c, lvl)
 		return true
 	end
 
-	-- ===== mat nuoc =====
 	local function waterHeight()
 		local p = RaycastParams.new()
 		p.FilterType = Enum.RaycastFilterType.Exclude
@@ -21714,8 +21606,7 @@ function manageTween(J, F, q, c, lvl)
 		return J.Position.Y - 5
 	end
 
-	-- ===== ban do vat can =====
-	local blocked, near = {}, {} -- key o -> thoi diem het han
+	local blocked, near = {}, {}
 	local inflate = 1
 	local function cellOf(v)
 		return math.floor(v / CELL + 0.5)
@@ -21746,7 +21637,6 @@ function manageTween(J, F, q, c, lvl)
 		return expire ~= nil and expire > tick()
 	end
 
-	-- ===== quet LiDAR =====
 	local function scan(waterY, halfWidth)
 		local ignore = { boat, t.Character }
 		for _, name in ipairs({ "Enemies", "Characters", "SeaBeasts" }) do
@@ -21772,10 +21662,9 @@ function manageTween(J, F, q, c, lvl)
 		local look = J.CFrame.LookVector
 		look = Vector3.new(look.X, 0, look.Z).Unit
 		local side = Vector3.new(-look.Z, 0, look.X)
-		local front = RANGE -- vat can gan nhat trong lan chay phia truoc
+		local front = RANGE
 		local boxCF, boxSize = boat:GetBoundingBox()
 		local hullW, hullL = math.min(boxSize.X, boxSize.Z) / 2, math.max(boxSize.X, boxSize.Z) / 2
-		-- khoang cach nho nhat tu vo thuyen toi vat can: mui / duoi / trai / phai
 		local clear = { front = RANGE, rear = RANGE, left = RANGE, right = RANGE }
 		local draw = ensureFolder()
 		for i = 1, RAYS do
@@ -21819,14 +21708,13 @@ function manageTween(J, F, q, c, lvl)
 				end
 				part.Color = best and Color3.fromRGB(255, 30, 30) or Color3.fromRGB(60, 255, 90)
 				part.Transparency = best and 0.2 or 0.88
-				local from = Vector3.new(J.Position.X, waterY + 30, J.Position.Z) -- chi de hien thi, khong doi tam quet
+				local from = Vector3.new(J.Position.X, waterY + 30, J.Position.Z)
 				setLine(part, from, from + dir * bestDistance)
 			end
 		end
 		return front, clear
 	end
 
-	-- ===== tim duong (A*) =====
 	local DIRS = {
 		{ 1, 0, 1 }, { -1, 0, 1 }, { 0, 1, 1 }, { 0, -1, 1 },
 		{ 1, 1, 1.414 }, { 1, -1, 1.414 }, { -1, 1, 1.414 }, { -1, -1, 1.414 },
@@ -21851,7 +21739,6 @@ function manageTween(J, F, q, c, lvl)
 		local function heuristic(x, z)
 			return math.sqrt((gx - x) ^ 2 + (gz - z) ^ 2)
 		end
-		-- hang doi uu tien (heap)
 		local heap = {}
 		local function push(node)
 			table.insert(heap, node)
@@ -21916,7 +21803,6 @@ function manageTween(J, F, q, c, lvl)
 					local penalty = 0
 					local passable = true
 					if isBlocked(x, z) then
-						-- dang dung sat vat can thi van cho thoat ra, gia rat cao
 						passable = math.abs(x - sx) <= inflate + 1 and math.abs(z - sz) <= inflate + 1
 						penalty = 15
 					elseif isNear(x, z) then
@@ -21943,7 +21829,6 @@ function manageTween(J, F, q, c, lvl)
 		if #cells == 0 or (goalFlat - cells[#cells]).Magnitude <= CELL * 3 then
 			table.insert(cells, goalFlat)
 		end
-		-- lam muot: noi thang toi diem xa nhat khong bi chan
 		local path = { start }
 		local i = 1
 		while i <= #cells do
@@ -21977,7 +21862,6 @@ function manageTween(J, F, q, c, lvl)
 		end
 	end
 
-	-- diem tren duong cach thuyen mot doan de lai toi
 	local function aimPoint(path, distance)
 		local travelled = 0
 		for i = 1, #path - 1 do
@@ -21998,7 +21882,7 @@ function manageTween(J, F, q, c, lvl)
 			local halfLength = math.max(size.X, size.Z) / 2
 			local danger = math.clamp(halfLength + 20, 40, 80)
 			inflate = math.max(2, math.ceil((halfWidth + 25) / CELL))
-			local SAFE = 35 -- khoang ho toi thieu giua vo thuyen va da
+			local SAFE = 35
 			local waterY = waterHeight()
 			local checkAt, checkPos = tick() + 3, J.Position
 			local backUntil, backSide = 0, 1
@@ -22008,7 +21892,6 @@ function manageTween(J, F, q, c, lvl)
 				if not hum then
 					break
 				end
-				-- chi dung giua duong khi vua tat toggle va khong con ai yeu cau lai
 				if (getgenv().__BoatOffAt or 0) >= created - 2 and tick() - D.LastRequest > 3 then
 					break
 				end
@@ -22022,10 +21905,8 @@ function manageTween(J, F, q, c, lvl)
 					finish(Enum.PlaybackState.Completed)
 				else
 					local front, clear = scan(waterY, halfWidth)
-					-- thuyen chay cang nhanh thi phanh cang som
 					local speed = J.AssemblyLinearVelocity.Magnitude
 					local brake = halfLength + SAFE + math.min(speed, 150)
-					-- con o gan cho mua thuyen thi lai ra diem thoat truoc roi moi di tiep (tranh ket)
 					local goal = F.Position
 					if
 						game.PlaceId == getgenv().CheckPlaceId
@@ -22043,10 +21924,8 @@ function manageTween(J, F, q, c, lvl)
 					local aim = aimPoint(path, math.max(halfLength + 30, 60)) - J.Position
 					aim = Vector3.new(aim.X, 0, aim.Z)
 					local want = aim.Magnitude > 1 and aim.Unit or offset.Unit
-					-- goc duong = can queo phai
 					local angle = math.deg(math.atan2(-look:Cross(want).Y, look:Dot(want)))
 
-					-- sat hai ben thi be lai ra xa truoc, bo qua duong da ve
 					local turnLeft, turnRight = angle < -8, angle > 8
 					if clear.right < SAFE and clear.right <= clear.left then
 						turnLeft, turnRight = true, false
@@ -22055,11 +21934,10 @@ function manageTween(J, F, q, c, lvl)
 					end
 
 					if clear.front < SAFE or (front < brake and math.abs(angle) < 100) then
-						-- phia truoc co da: lui neu duoi con trong, khong thi dung yen
 						backSide = angle >= 0 and 1 or -1
 						if clear.rear >= SAFE then
 							backUntil = tick() + 1
-							press(false, true, backSide < 0, backSide > 0) -- lui: S+A quay mui sang trai, S+D sang phai
+							press(false, true, backSide < 0, backSide > 0)
 						else
 							backUntil = 0
 							press(false, false, turnLeft, turnRight)
@@ -22074,7 +21952,6 @@ function manageTween(J, F, q, c, lvl)
 						if tick() >= checkAt then
 							if (J.Position - checkPos).Magnitude < 8 then
 								warn("[BoatDrive] Thuyen bi ket -> lui va tim duong khac")
-								-- danh dau vat can vo hinh phia truoc de doi duong
 								addObstacle(J.Position + look * (halfLength + CELL * (inflate + 1)), MEMORY)
 								backSide = angle >= 0 and 1 or -1
 								backUntil = tick() + 2.5
@@ -22514,7 +22391,6 @@ function SeaBeastSubmerged(model)
 	end
 	return true
 end
--- SeaBeast khong phai luc nao cung co HumanoidRootPart o ngay ben trong model
 function SeaBeastRoot(model)
 	local part = model:FindFirstChild("HumanoidRootPart")
 		or model.PrimaryPart
@@ -22531,7 +22407,6 @@ function SeaBeastRoot(model)
 	return best
 end
 function SeaBeastQualified(C)
-	-- khong loc theo mau toi da nua, chi can dung ten, co HRP va o gan
 	if C.Name ~= "SeaBeast1" then
 		return false
 	end
@@ -22649,7 +22524,6 @@ function UseSkillGun()
 end
 function AutoUseSkillSeabeast(b)
 	b = SafeMultiSelect("Select Weapons Use Skill")
-	-- chua chon vu khi nao thi dung het
 	if not (b.Melee or b.Sword or b["Blox Fruit"] or b.Gun) then
 		b = { Melee = true, Sword = true, ["Blox Fruit"] = true, Gun = true }
 	end
@@ -26526,7 +26400,6 @@ RaceV4Section.CreateToggle({ Title = "No Frog", Desc = nil, Default = Settings["
 	SaveSettings("No Frog", g)
 	if g then
 		task.spawn(function()
-			-- khong Destroy Atmosphere (module LightingEnvironment cua game con dung), chi chinh thong so
 			while Settings["No Frog"] do
 				local R = game:GetService("Lighting")
 				R.FogEnd = 100000
@@ -27426,7 +27299,6 @@ spawn(function()
 							repeat
 								task.wait()
 								if Settings["Use Dragonstorm For Kill Player trial"] then
-									-- Dragonstorm trial: khong can Kill Aura With DragonStorm. Bay vong tron quanh target (tam = target, R=100, Y = Y target + 50, toc do 200 stud/s) thay vi di sat target, roi ban thang vao target
 									pcall(function()
 										local char = t.Character
 										if char and not char:FindFirstChild("Dragonstorm") then
@@ -27497,7 +27369,7 @@ spawn(function()
 										end)
 									end
 								end
-								end -- end if Dragonstorm trial / else melee cu
+								end
 							until not g
 								or not g.Parent
 								or g.Humanoid.Health <= 0
@@ -31918,7 +31790,6 @@ if not getgenv().BananaCatMainLoop then
 					TweenManager.CancelCurrent(true)
 				end
 			end
-			-- không có logic nào gọi tween trong 3s -> tự tắt tween/float để player di chuyển được
 			if
 				tick() - k.LastCall > 3
 				and not secretOn
@@ -31977,7 +31848,6 @@ if not getgenv().BananaCatMainLoop then
 				end
 				if Settings["Auto Buy Haki Color"] then
 					L.Remotes.CommF_:InvokeServer("ColorsDealer", "2")
-					-- dang san kiem thi khong hop random vi haki
 					if Settings["Hop Server [ Haki color or Legendary Sword]"] and not Settings["Auto Buy Legendary Sword"] then
 						HopServer()
 					end
