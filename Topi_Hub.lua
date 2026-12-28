@@ -668,44 +668,14 @@ function IsLightFruit()
 	return ok and name == "Light-Light"
 end
 function FruitFarmY()
-	if IsLightFruit() then
-		return 10
-	end
 	if IsIceLightFruit() then
-		return BuddhaFarmY()
+		return 10
 	end
 	return 15
 end
 function BuddhaFarmY()
-	if IsLightFruit() then
-		return 10
-	end
-	if TRexAuraOn() and not IsIceLightFruit() then
-		return 15
-	end
-	local t = game:GetService("Players").LocalPlayer
-	local ch = t and (workspace:FindFirstChild("Characters") and workspace.Characters:FindFirstChild(t.Name) or t.Character)
-	if ch then
-		if ch:FindFirstChild("FakeHead") then
-			return 30
-		end
-		local bc = ch:FindFirstChild("Body Colors")
-		if bc then
-			local ok, yellow = pcall(function()
-				local function isYellow(c)
-					return typeof(c) == "Color3"
-						and math.floor(c.R * 255 + 0.5) == 255
-						and math.floor(c.G * 255 + 0.5) == 255
-						and math.floor(c.B * 255 + 0.5) == 0
-				end
-				return isYellow(bc.HeadColor3) and isYellow(bc.TorsoColor3)
-					and isYellow(bc.LeftArmColor3) and isYellow(bc.RightArmColor3)
-					and isYellow(bc.LeftLegColor3) and isYellow(bc.RightLegColor3)
-			end)
-			if ok and yellow then
-				return 30
-			end
-		end
+	if Settings["Select Weapon"] == "Blox Fruit" then
+		return FruitFarmY()
 	end
 	return 30
 end
@@ -13570,7 +13540,7 @@ StatusHiddenBoss = HiddenEventSection.CreateLabel({ Title = "Title Awakened Boss
 		HiddenDodge.target = nil
 		HiddenDodge.untilTime = 0
 	end
-	GetHiddenFarmCFrame = function(c)local n,L=c.HumanoidRootPart,Settings["Select Weapon"]=="Blox Fruit";local U=HiddenEvent.farmHeight or(IsLightFruit()and 10)or(TRexAuraOn()and not IsIceLightFruit()and 15)or L and not IsIceLightFruit()and 15 or 20;return n.CFrame*CFrame.new(L and-7 or 7,(function() if IsHiddenDodging() then return U+(IsHiddenBoss(c)and 40 or 25) else return U end end)(),0);end
+	GetHiddenFarmCFrame = function(c)local n,L=c.HumanoidRootPart,Settings["Select Weapon"]=="Blox Fruit";local U=HiddenEvent.farmHeight or BuddhaFarmY();return n.CFrame*CFrame.new(L and-7 or 7,(function() if IsHiddenDodging() then return U+(IsHiddenBoss(c)and 40 or 25) else return U end end)(),0);end
 	KillHiddenEnemy = function(fighting)
 		local now = tick()
 		local v6 = IsHiddenBoss(fighting)
