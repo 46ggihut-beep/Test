@@ -28,10 +28,10 @@ function TopiLightTap(pos, range)
 	if tick() - TopiLightAt < 0.04 then
 		return true
 	end
-	local combo = 2
+	local combo = 0
 	TopiLightAt = tick()
 	local offset = pos - root.Position
-	local direction = offset.Magnitude > 0.1 and offset.Unit or Vector3.new(0, -1, 0)
+	local direction = offset.Magnitude > 0.1 and offset.Unit or Vector3.new(0, 0, 0)
 	task.spawn(function()
 		if remote:IsA("RemoteEvent") then
 			pcall(remote.FireServer, remote, "TAP", direction, combo)
