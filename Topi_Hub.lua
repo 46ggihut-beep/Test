@@ -144,23 +144,43 @@ function GetSeatPart(hum)
 	for _, boat in ipairs(boats:GetChildren()) do
 		check(boat:FindFirstChild("VehicleSeat"))
 		for _, child in ipairs(boat:GetChildren()) do
+			if child.Name == "Seat" then
+				check(child)
+			end
 			check(child:FindFirstChild("Seat"))
 		end
 	end
 	return welded or best
 end
+-- Sleigh khong co Cannon: ghe phu nam thang trong thuyen (tru VehicleSeat cua nguoi lai)
+function IsSleighSeat(seat, sleigh)
+	return seat:IsA("BasePart")
+		and (seat.Name == "Seat" or seat:IsA("Seat") or seat:IsA("VehicleSeat"))
+		and seat.Name ~= "VehicleSeat"
+		and seat:IsDescendantOf(sleigh)
+end
 function IsBoatGunSeat(seat, boat)
+	local sleigh = seat and seat:FindFirstAncestor("Sleigh")
+	if sleigh and sleigh.Parent == workspace:FindFirstChild("Boats") then
+		return (boat == nil or boat == sleigh) and IsSleighSeat(seat, sleigh)
+	end
 	local model = seat and seat.Parent
 	return model ~= nil
 		and seat.Name == "Seat"
 		and model.Name ~= "Harpoon"
 		and model.Parent ~= nil
 		and (boat == nil and model.Parent.Parent == workspace:FindFirstChild("Boats") or model.Parent == boat)
-		and (seat:IsA("Seat") or seat:IsA("VehicleSeat"))
+		and seat:IsA("BasePart")
 end
 function GetBoatGunSeats(boat)
 	local seats = {}
-	if boat then
+	if boat and boat.Name == "Sleigh" then
+		for _, seat in ipairs(boat:GetDescendants()) do
+			if IsSleighSeat(seat, boat) then
+				seats[#seats + 1] = seat
+			end
+		end
+	elseif boat then
 		for _, child in ipairs(boat:GetChildren()) do
 			local seat = child:FindFirstChild("Seat")
 			if seat and IsBoatGunSeat(seat, boat) then
@@ -172,9 +192,21 @@ function GetBoatGunSeats(boat)
 end
 function IsSeatTaken(seat)
 	local myChar = game:GetService("Players").LocalPlayer.Character
-	local occupant = seat.Occupant
-	if occupant and occupant.Parent ~= myChar then
-		return true
+	if seat:IsA("Seat") or seat:IsA("VehicleSeat") then
+		local occupant = seat.Occupant
+		if occupant and occupant.Parent ~= myChar then
+			return true
+		end
+	else
+		-- ghe la Part thuong: khong co Occupant, xem co nguoi khac dang ngoi ngay tren ghe khong
+		for _, plr in ipairs(game:GetService("Players"):GetPlayers()) do
+			local ch = plr.Character
+			local hum = ch and ch ~= myChar and ch:FindFirstChildOfClass("Humanoid")
+			local root = hum and hum.Sit and ch:FindFirstChild("HumanoidRootPart")
+			if root and (root.Position - seat.Position).Magnitude < 4 then
+				return true
+			end
+		end
 	end
 	for _, v in ipairs(seat:GetChildren()) do
 		if v.Name == "SeatWeld" or v.Name == "ServerSeatWeld" then
@@ -192,7 +224,7 @@ end
 function SeatClaimedByOther(seat)
 	local Players = game:GetService("Players")
 	local me = Players.LocalPlayer
-	local above = seat.Position + Vector3.new(0, 5, 0)
+	local above = seat.Position + Vector3.new(0, 10, 0)
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= me and plr.UserId < me.UserId then
 			local ch = plr.Character
@@ -226,7 +258,7 @@ function GetFreeBoatGunSeat(boat)
 	getgenv().__GunSeatPick = picked
 	return picked
 end
--- Tween toi diem tren ghe 5 stud roi goi remote ngoi
+-- Tween toi diem tren ghe 10 stud, giu nguyen tren do va goi remote toi khi ngoi duoc
 function SitBoatSeat(seat)
 	local char = game:GetService("Players").LocalPlayer.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -237,23 +269,26 @@ function SitBoatSeat(seat)
 	if hum.Sit then
 		return true
 	end
-	local above = CFrame.new(seat.Position + Vector3.new(0, 5, 0)) * (seat.CFrame - seat.CFrame.Position)
-	if (root.Position - above.Position).Magnitude > 10 then
-		toTarget(above)
+	local function above()
+		return CFrame.new(seat.Position + Vector3.new(0, 10, 0)) * (seat.CFrame - seat.CFrame.Position)
+	end
+	if (root.Position - above().Position).Magnitude > 15 then
+		toTarget(above())
 		return false
 	end
-	if tick() - (getgenv().__LastSeatFire or 0) < 0.5 then
-		return false
-	end
-	getgenv().__LastSeatFire = tick()
 	TweenManager.CancelCurrent()
-	root.CFrame = above
-	root.AssemblyLinearVelocity = Vector3.zero
-	game:GetService("ReplicatedStorage").Modules.Net["RE/ServerSeat"]:FireServer("Sit", seat)
-	local t0 = tick()
-	while not hum.Sit and tick() - t0 < 0.5 do
+	local remote = game:GetService("ReplicatedStorage").Modules.Net["RE/ServerSeat"]
+	local t0, lastFire = tick(), 0
+	repeat
+		-- bam theo ghe moi frame (thuyen troi/di chuyen van giu dung 10 stud)
+		root.CFrame = above()
+		root.AssemblyLinearVelocity = Vector3.zero
+		if tick() - lastFire >= 0.3 then
+			lastFire = tick()
+			remote:FireServer("Sit", seat)
+		end
 		task.wait()
-	end
+	until hum.Sit or hum.Health <= 0 or not seat.Parent or not root.Parent or IsSeatTaken(seat) or tick() - t0 > 2
 	return hum.Sit
 end
 do
@@ -18394,6 +18429,32 @@ function checkboat()
 	end
 	return false
 end
+-- Thuyen gan nhat con lai duoc (khong can biet owner). Dang lai thuyen nao thi giu thuyen do.
+function GetNearbyBoat()
+	local char = t.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local boats = workspace:FindFirstChild("Boats")
+	if not hum or not root or not boats then
+		return false
+	end
+	local current = GetSeatPart(hum)
+	if current and current.Name == "VehicleSeat" and current.Parent.Parent == boats then
+		return current.Parent
+	end
+	local best, bestDistance = false, 4000
+	for _, boat in ipairs(boats:GetChildren()) do
+		local seat = boat:FindFirstChild("VehicleSeat")
+		local health = boat:FindFirstChild("Humanoid")
+		if seat and health and health.Value > 0 and not IsSeatTaken(seat) and not SeatClaimedByOther(seat) then
+			local distance = (seat.Position - root.Position).Magnitude
+			if distance < bestDistance then
+				best, bestDistance = boat, distance
+			end
+		end
+	end
+	return best
+end
 getgenv().PosSEaY = -50
 function TeleportSeaEvents(V)
 	if not V then
@@ -20731,6 +20792,38 @@ function TopiSeaLimit.Check(returning)
 	end
 	return returning
 end
+function TopiSeaLimit.RandomPoint()
+	local c = TopiSeaLimit.Center
+	local maxR = Vector3.new(-32975.9921875 - c.X, 0, 25963.7109375 - c.Z).Magnitude
+	local minR = Vector3.new(-21767.4765625 - c.X, 0, 5815.41259765625 - c.Z).Magnitude
+	local a = math.rad(100 + math.random() * 70)
+	local r = math.sqrt(minR * minR + math.random() * (maxR * maxR - minR * minR))
+	return Vector3.new(c.X + math.cos(a) * r, 0, c.Z + math.sin(a) * r)
+end
+function TopiSeaLimit.Target(seat, seaY)
+	local far = CFrame.new(-118834.515625, seaY, 999920.0494155884)
+	if not Settings["Will Back When over 10km"] or game.PlaceId ~= getgenv().CheckPlaceId then
+		TopiSeaLimit.Point = nil
+		return far
+	end
+	if TopiSeaLimit.Seat ~= seat then
+		TopiSeaLimit.Seat, TopiSeaLimit.Point = seat, nil
+	end
+	local pos, c, point = seat.Position, TopiSeaLimit.Center, TopiSeaLimit.Point
+	if point then
+		if Vector3.new(pos.X - point.X, 0, pos.Z - point.Z).Magnitude <= 150 then
+			TopiSeaLimit.Point = nil
+			return far
+		end
+	elseif Vector3.new(pos.X - c.X, 0, pos.Z - c.Z).Magnitude >= TopiSeaLimit.Radius then
+		point = TopiSeaLimit.RandomPoint()
+		TopiSeaLimit.Point = point
+	end
+	if point then
+		return CFrame.new(point.X, seaY, point.Z)
+	end
+	return far
+end
 task.spawn(function()
 	local folder
 	while task.wait(1) do
@@ -20851,7 +20944,39 @@ function manageTween(J, F, q, c, lvl)
 			input:SendKeyEvent(false, key, false, game)
 		end
 	end
+	-- quay lai cua so Roblox thi game mat trang thai phim dang giu: phai nha het roi nhan lai
+	-- khong dung AssemblyLinearVelocity de doan dung im: co thuyen chay ma van toc van bang 0
+	local resyncAt, stallSince, stallPos
+	local nextStallResync = 0
+	local focusConn = game:GetService("UserInputService").WindowFocused:Connect(function()
+		resyncAt = tick() + 0.15
+	end)
+	local function resync()
+		for _, key in ipairs({ Enum.KeyCode.W, Enum.KeyCode.S, Enum.KeyCode.A, Enum.KeyCode.D }) do
+			input:SendKeyEvent(false, key, false, game)
+		end
+		table.clear(held)
+		resyncAt, stallSince = nil, nil
+	end
 	local function press(forward, back, left, right)
+		-- du phong: giu W hon 1s ma thuyen van dung im thi cung nhan lai
+		-- so vi tri sau moi 1.5s, va toi da 8s moi nhan lai 1 lan
+		local stalled = false
+		if not forward then
+			stallSince = nil
+		elseif not stallSince then
+			stallSince, stallPos = tick(), J.Position
+		elseif tick() - stallSince > 1.5 then
+			stalled = (J.Position - stallPos).Magnitude < 3 and tick() >= nextStallResync
+			stallSince, stallPos = tick(), J.Position
+		end
+		if stalled then
+			nextStallResync = tick() + 8
+		end
+		if (resyncAt and tick() >= resyncAt) or stalled then
+			resync()
+			return
+		end
 		setKey(Enum.KeyCode.W, forward)
 		setKey(Enum.KeyCode.S, back)
 		setKey(Enum.KeyCode.A, left)
@@ -20866,6 +20991,7 @@ function manageTween(J, F, q, c, lvl)
 			return
 		end
 		finished = true
+		focusConn:Disconnect()
 		press(false, false, false, false)
 		D.PlaybackState = state
 		if y[J] == D then
@@ -21005,7 +21131,11 @@ function manageTween(J, F, q, c, lvl)
 	end
 
 	local function boatCenter()
-		local cf = boat:GetBoundingBox()
+		local cf, size = boat:GetBoundingBox()
+		-- thuyen co part nam rat xa (khung bao sai) thi lay ghe lai lam tam
+		if math.max(size.X, size.Z) > 300 then
+			return J.Position
+		end
 		return Vector3.new(cf.Position.X, J.Position.Y, cf.Position.Z)
 	end
 
@@ -21056,6 +21186,10 @@ function manageTween(J, F, q, c, lvl)
 		local clear = { front = RANGE, rear = RANGE, left = RANGE, right = RANGE }
 		local draw = ensureFolder()
 		local center = boatCenter()
+		local hullPos = boxCF.Position
+		if hullL > 150 then
+			hullW, hullL, hullPos = 25, 60, center
+		end
 		for i = 1, RAYS do
 			local angle = math.rad((i - 1) * 360 / RAYS)
 			local dir = CFrame.Angles(0, angle, 0):VectorToWorldSpace(look)
@@ -21072,7 +21206,7 @@ function manageTween(J, F, q, c, lvl)
 			end
 			if best then
 				addObstacle(best, MEMORY)
-				local off = best - boxCF.Position
+				local off = best - hullPos
 				local x, z = off:Dot(side), off:Dot(look)
 				local dx, dz = math.max(math.abs(x) - hullW, 0), math.max(math.abs(z) - hullL, 0)
 				local gap = math.sqrt(dx * dx + dz * dz)
@@ -21270,6 +21404,9 @@ function manageTween(J, F, q, c, lvl)
 			local _, size = boat:GetBoundingBox()
 			local halfWidth = math.clamp(math.min(size.X, size.Z) / 2, 8, 30)
 			local halfLength = math.max(size.X, size.Z) / 2
+			if halfLength > 150 then
+				halfWidth, halfLength = 25, 60
+			end
 			local danger = math.clamp(halfLength + 20, 40, 80)
 			inflate = math.max(2, math.ceil((halfWidth + 25) / CELL))
 			local SAFE = 35
@@ -21312,10 +21449,6 @@ function manageTween(J, F, q, c, lvl)
 						and J.Position.X < -15612
 						and flatDist(J.Position, TIKI_POS) < 2000
 						and flatDist(F.Position, TIKI_POS) > 2000
-					if leaving ~= TopiLeaving then
-						TopiLeaving = leaving
-						print("[BoatDrive] chay thang:", leaving, "thuyen X:", math.floor(J.Position.X), "cach ben:", math.floor(flatDist(J.Position, TIKI_POS)))
-					end
 					local front, clear, path
 					if leaving then
 						if #rayParts > 0 then
@@ -21510,7 +21643,7 @@ function MultiSeaReady(boat)
 	return true
 end
 function BuyBoatAndTeleBoat(P)
-	local Y = checkboat()
+	local Y = Settings["Use Nearby Boat"] and GetNearbyBoat() or checkboat()
 	if Settings["Auto Sea Event With Friend"] and Settings["Auto Sea Event"] then
 		local hum = t.Character and t.Character:FindFirstChildOfClass("Humanoid")
 		local hrp = t.Character and t.Character:FindFirstChild("HumanoidRootPart")
@@ -21529,6 +21662,7 @@ function BuyBoatAndTeleBoat(P)
 			return
 		end
 		local boat = GetOwnerDrivenBoat(ownerName)
+		getgenv().__SeaBoat = boat
 		local gun = GetFreeBoatGunSeat(boat)
 		if gun then
 			SitBoatSeat(gun)
@@ -21538,6 +21672,7 @@ function BuyBoatAndTeleBoat(P)
 	if not Settings["Auto Sea Event"] and not P then
 		return
 	end
+	getgenv().__SeaBoat = Y or nil
 	if not Y or Y and t:DistanceFromCharacter(Y.VehicleSeat.Position) >= 4000 then
 		local H = CFrame.new(-13.488054275512695, 10.311711311340332, 2927.692)
 		H = (function() if game.PlaceId == getgenv().CheckPlaceId then return (CFrame.new(-16204.0810546875, 9.0863618850708, 479.2259521484375)) else return H end end)()
@@ -21589,11 +21724,10 @@ function BuyBoatAndTeleBoat(P)
 			seaY = nearTiki and 1000 or 160
 		end
 		if Settings["Tween Until Have Sea Event"] then
-			local H = CFrame.new(-118834.515625, seaY, 999920.0494155884)
 			if not t.Character.Humanoid.Sit then
 				SitBoatSeat(Y.VehicleSeat)
 			else
-				l(Y, H, 350, true)
+				l(Y, TopiSeaLimit.Target(Y.VehicleSeat, seaY), 350, true)
 			end
 		else
 			local H, C = CFrame.new(654.3875732421875, Y.WorldPivot.Y, 6321.95947265625), DecectPartRoughSea()
@@ -21807,12 +21941,25 @@ function SeaBeastRoot(model)
 	end
 	return best
 end
+-- Sea Beast bi vang: xa thuyen qua 2000 stud (hoac bay len/chim bat thuong) thi bo, ve thuyen
+function SeaBeastInRange(part)
+	local pos = part.Position
+	if math.abs(pos.Y) > 600 then
+		return false
+	end
+	local boat = Settings["Auto Sea Event"] and getgenv().__SeaBoat
+	local seat = boat and boat.Parent and boat:FindFirstChild("VehicleSeat")
+	if not seat then
+		return true
+	end
+	return Vector3.new(pos.X - seat.Position.X, 0, pos.Z - seat.Position.Z).Magnitude < 2000
+end
 function SeaBeastQualified(C)
 	if C.Name ~= "SeaBeast1" then
 		return false
 	end
 	local hrp = SeaBeastRoot(C)
-	return hrp ~= nil and t:DistanceFromCharacter(hrp.Position) < 2000
+	return hrp ~= nil and t:DistanceFromCharacter(hrp.Position) < 2000 and SeaBeastInRange(hrp)
 end
 SeaBeastLeaveCache = { b = nil, t = 0, v = false }
 function SeaBeastShouldLeave(b)
@@ -21821,6 +21968,10 @@ function SeaBeastShouldLeave(b)
 	end
 	SeaBeastWatch(b)
 	if SeaBeastDead(b) then
+		return true
+	end
+	local root = SeaBeastRoot(b)
+	if root and not SeaBeastInRange(root) then
 		return true
 	end
 	if not SeaBeastSubmerged(b) then
@@ -21842,6 +21993,9 @@ function SeaBeastShouldLeave(b)
 	end
 	SeaBeastLeaveCache = { b = b, t = now, v = v }
 	return v
+end
+function IsFishBoat(model)
+	return string.find((string.gsub(model.Name, " ", "")), "FishBoat", 1, true) ~= nil
 end
 function DetectSeaEvents(b)
 	local l = SafeMultiSelect("Select Sea Events")
@@ -21868,7 +22022,7 @@ function DetectSeaEvents(b)
 			return P
 		end
 	end
-	if b or l.Ship then
+	if b or l.Ship or l["Only Farm Ship Brigade"] then
 		local P, Y, H = next, game:GetService("Workspace").Enemies:GetChildren()
 		for C, C in P, Y, H do
 			if
@@ -21876,14 +22030,9 @@ function DetectSeaEvents(b)
 				and (C:FindFirstChild("Health"))
 				and C.Health.Value > 0
 				and t:DistanceFromCharacter(C.Engine.Position) < 2000
+				and not (l["Only Farm Ship Brigade"] and IsFishBoat(C))
 			then
-				if l["Only Farm Ship Brigade"] then
-					if table.find(X, C.Name) then
-						return C
-					end
-				else
-					return C
-				end
+				return C
 			end
 		end
 	end
@@ -21897,6 +22046,32 @@ function DetectSeaEvents(b)
 		local b = DetectMob("Piranha")
 		if b and t:DistanceFromCharacter(b.HumanoidRootPart.Position) < 2000 then
 			return b
+		end
+	end
+	-- Ship Brigade khong con, thay bang mob: chon Ship thi farm moi mob trong Enemies (gan nhat truoc)
+	if l.Ship or l["Only Farm Ship Brigade"] then
+		local best, bestDistance = nil, 2000
+		for _, mob in ipairs(workspace.Enemies:GetChildren()) do
+			local root = mob:FindFirstChild("HumanoidRootPart")
+			-- Piranha / Shark / Terrorshark chi danh khi co chon dung muc do
+			local unselected = (mob.Name == "Piranha" or mob.Name == "Shark" or mob.Name == "Terrorshark") and not l[mob.Name]
+			if
+				root
+				and not unselected
+				and not mob:FindFirstChild("Engine")
+				and not (l["Only Farm Ship Brigade"] and IsFishBoat(mob))
+				and IsMobAlive(mob)
+				-- bo qua mob tren dao Tiki (cho mua thuyen)
+				and (game.PlaceId ~= getgenv().CheckPlaceId or (Vector3.new(root.Position.X, 0, root.Position.Z) - Vector3.new(TopiSeaLimit.Center.X, 0, TopiSeaLimit.Center.Z)).Magnitude > 3000)
+			then
+				local distance = t:DistanceFromCharacter(root.Position)
+				if distance < bestDistance then
+					best, bestDistance = mob, distance
+				end
+			end
+		end
+		if best then
+			return best
 		end
 	end
 	return false
@@ -21923,48 +22098,63 @@ function UseSkillGun()
 		end
 	end
 end
-function AutoUseSkillSeabeast(b)
-	b = SafeMultiSelect("Select Weapons Use Skill")
-	if not (b.Melee or b.Sword or b["Blox Fruit"] or b.Gun) then
-		b = { Melee = true, Sword = true, ["Blox Fruit"] = true, Gun = true }
-	end
-	local X, l, _, P, Y =
-		b.Melee and (NameWeapon("Melee", true)) or false,
-		b.Sword and (NameWeapon("Sword", true)) or false,
-		b["Blox Fruit"] and (NameWeapon("Blox Fruit", true)) or false,
-		b.Gun and (NameWeapon("Gun", true)) or false,
-		TopiSkills()
-	if X and not Y:FindFirstChild(X.Name) then
-		equiptool(X.Name)
-		return
-	end
-	if l and not Y:FindFirstChild(l.Name) then
-		equiptool(l.Name)
-		return
-	end
-	if _ and not Y:FindFirstChild(_.Name) then
-		equiptool(_.Name)
-		return
-	end
-	if P and not Y:FindFirstChild(P.Name) then
-		equiptool(P.Name)
-		return
-	end
-	Y = (function() if X and (CheckCDSkillTransformation(X, Settings["Select Skills " .. X.ToolTip])) then return (CheckCDSkillTransformation(X, Settings["Select Skills " .. X.ToolTip])) else return (function() if l and (CheckCDSkillTransformation(l, Settings["Select Skills " .. l.ToolTip])) then return (CheckCDSkillTransformation(l, Settings["Select Skills " .. l.ToolTip])) else return (function() if P and (CheckCDSkillTransformation(P, Settings["Select Skills " .. P.ToolTip])) then return (CheckCDSkillTransformation(P, Settings["Select Skills " .. P.ToolTip])) else return (function() if _ and (CheckCDSkillTransformation(_, Settings["Select Skills " .. _.ToolTip])) then return (CheckCDSkillTransformation(_, Settings["Select Skills " .. _.ToolTip])) else return nil end end)() end end)() end end)() end end)()
-	if Y then
-		X = Y.Parent.Name
-		if not t.Character:FindFirstChild(X) then
-			equiptool(X)
-			task.wait(0.2)
+-- Spam skill cua cac weapon da chon: het skill san sang thi doi sang weapon ke tiep
+function AutoUseSkillSeabeast(only)
+	-- only: chi spam skill cua weapon theo toggle dang bat
+	-- bat toggle M1 nao thi moi noi goi ham nay deu chi duoc dung weapon do, bo qua Select Weapons Use Skill
+	if not only then
+		local fruit = Settings["Use Click M1 Fruit For Sea Event"]
+		local gun = Settings["Use Dragonstorm For Sea Event"] or Settings["Use Click M1 Skull Guitar For Sea Event"]
+		if fruit or gun then
+			only = { ["Blox Fruit"] = fruit or nil, Gun = gun or nil }
 		end
-		if t.Character:FindFirstChild(X) then
-			TopiSkillKey(true, Y.Name)
+	end
+	local selected = only or SafeMultiSelect("Select Weapons Use Skill")
+	if not (selected.Melee or selected.Sword or selected["Blox Fruit"] or selected.Gun) then
+		selected = { Melee = true, Sword = true, ["Blox Fruit"] = true, Gun = true }
+	end
+	local weapons = {}
+	for _, tip in ipairs({ "Melee", "Sword", "Blox Fruit", "Gun" }) do
+		local tool = selected[tip] and NameWeapon(tip, true)
+		if tool then
+			weapons[#weapons + 1] = tool
+		end
+	end
+	if #weapons == 0 then
+		return
+	end
+	local index = getgenv().__SeaSkillIndex or 1
+	for step = 0, #weapons - 1 do
+		local i = (index - 1 + step) % #weapons + 1
+		local tool = weapons[i]
+		-- weapon chua co bang skill thi van phai cam len de doc
+		if not TopiSkills():FindFirstChild(tool.Name) or CheckCDSkillTransformation(tool, Settings["Select Skills " .. tool.ToolTip]) then
+			local name = tool.Name
+			if not t.Character:FindFirstChild(name) then
+				equiptool(name)
+				task.wait(0.25)
+			end
+			local t0 = tick()
+			while t.Character:FindFirstChild(name) and not TopiSkills():FindFirstChild(name) and tick() - t0 < 0.6 do
+				task.wait()
+			end
+			if not t.Character:FindFirstChild(name) then
+				return
+			end
+			local skill = CheckCDSkillTransformation(tool, Settings["Select Skills " .. tool.ToolTip])
+			if not skill then
+				getgenv().__SeaSkillIndex = i + 1
+				return
+			end
+			getgenv().__SeaSkillIndex = i
+			TopiSkillKey(true, skill.Name)
 			if Settings["Use skill fast dont hold"] then
 				task.wait(0.05)
 			else
-				task.wait(HoldDelay(Y.Name, X))
+				task.wait(HoldDelay(skill.Name, name))
 			end
-			TopiSkillKey(false, Y.Name)
+			TopiSkillKey(false, skill.Name)
+			return
 		end
 	end
 end
@@ -21989,13 +22179,100 @@ function UseSkillonlyFruit()
 		end
 	end
 end
+-- Sung rong > Skull Guitar > M1 fruit (theo toggle dang bat)
+local function seaEventM1(b, X, isBoat)
+	if Settings["Use Dragonstorm For Sea Event"] or Settings["Use Click M1 Skull Guitar For Sea Event"] then
+		local gun = Settings["Use Dragonstorm For Sea Event"] and "Dragonstorm" or "Skull Guitar"
+		if Settings["Auto Change Dragonstorm With Skull Guitar"] and NameWeapon("Gun") ~= gun then
+			game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("LoadItem", gun)
+		end
+		equiptool(NameWeapon("Gun"))
+		if gun == "Dragonstorm" then
+			getgenv().SeaEventDSFarmTick = tick()
+			SpamGunDragonStorm(X)
+		else
+			SpamGunSkullGuitar(X)
+		end
+	elseif Settings["Use Click M1 Fruit For Sea Event"] then
+		local fruit = NameWeapon("Blox Fruit")
+		equiptool(fruit)
+		if fruit and t.Character:FindFirstChild(fruit) then
+			if isBoat then
+				getgenv().UseFruitM1Boat(X.CFrame * CFrame.new(0, -35, 0))
+			else
+				getgenv().UseFruitM1(b)
+			end
+		end
+	end
+end
+-- Sea Beast / thuyen (FishBoat): tat het toggle M1 thi chi spam skill; bat thi M1/ban + spam skill
+-- Terrorshark: tat thi danh bang weapon da chon; bat thi M1/ban + spam skill
+-- Mob khac: nhu cu (M1 fruit / sung rong neu bat, khong thi weapon da chon)
+function SeaEventAttack(b)
+	local useM1 = Settings["Use Dragonstorm For Sea Event"]
+		or Settings["Use Click M1 Skull Guitar For Sea Event"]
+		or Settings["Use Click M1 Fruit For Sea Event"]
+	local isBoat = b:FindFirstChild("Engine") ~= nil
+	local isBeast = b.Name == "SeaBeast1" or b.Parent == workspace:FindFirstChild("SeaBeasts")
+	local X = isBoat and b.Engine
+		or (b.Name == "SeaBeast1" and SeaBeastRoot(b))
+		or b:FindFirstChild("HumanoidRootPart")
+	if not X then
+		return
+	end
+	if isBeast then
+		getgenv().PathSeaBeast = b
+		getgenv().AimPos = CFrame.new(X.Position.X, 40, X.Position.Z)
+	elseif isBoat then
+		local root = t.Character.HumanoidRootPart
+		getgenv().AimPos = CFrame.new(root.Position.X, -58, root.Position.Z)
+	else
+		getgenv().AimPos = X.CFrame
+	end
+	if isBeast or isBoat or b.Name == "Terrorshark" then
+		local only
+		if useM1 then
+			seaEventM1(b, X, isBoat)
+			-- M1 fruit -> skill fruit; dan / sung rong -> skill gun dang cam
+			only = {
+				["Blox Fruit"] = Settings["Use Click M1 Fruit For Sea Event"] or nil,
+				Gun = (Settings["Use Dragonstorm For Sea Event"] or Settings["Use Click M1 Skull Guitar For Sea Event"]) or nil,
+			}
+		elseif isBoat and Settings["Auto Change Dragonstorm When Kill Boat"] then
+			if NameWeapon("Gun") ~= "Dragonstorm" then
+				game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("LoadItem", "Dragonstorm")
+			end
+			equiptool(NameWeapon("Gun"))
+			SpamGunDragonStorm(X)
+			only = { Gun = true }
+		elseif not isBeast and not isBoat then
+			if not t.Character:FindFirstChildOfClass("Tool") then
+				UsedualFlock()
+			end
+			ClickM1(b, true)
+			return
+		end
+		if t:DistanceFromCharacter(X.Position) < 400 then
+			AutoUseSkillSeabeast(only)
+		end
+	elseif b.Name ~= "Piranha" and (Settings["Use Dragonstorm For Sea Event"] or Settings["Use Click M1 Fruit For Sea Event"]) then
+		seaEventM1(b, X, false)
+	else
+		if b.Name == "Piranha" then
+			UsedualFlock()
+		elseif not t.Character:FindFirstChildOfClass("Tool") then
+			UsedualFlock()
+		end
+		ClickM1(b, true)
+	end
+end
 function AutoSeabeast()
 	if not StackFarmOther then
 		return
 	end
 	local b = false
 	for X, l in next, SafeMultiSelect("Select Sea Events"), nil do
-		if l and X ~= "Only Farm Ship Brigade" then
+		if l then
 			b = true
 			break
 		end
@@ -22019,116 +22296,7 @@ function AutoSeabeast()
 		repeat
 			task.wait()
 			TeleportSeaEvents(b)
-			if b:FindFirstChildWhichIsA("Humanoid") then
-				if b.Name == "Piranha" then
-					UsedualFlock()
-					ClickM1(b, true)
-				elseif Settings["Use Dragonstorm For Sea Event"] then
-					if Settings["Auto Change Dragonstorm With Skull Guitar"] then
-						if not NameWeapon("Gun") or NameWeapon("Gun") ~= "Dragonstorm" then
-							game:GetService("ReplicatedStorage").Remotes.CommF_
-								:InvokeServer(unpack({ [1] = "LoadItem", [2] = "Dragonstorm" }))
-						end
-					end
-					equiptool(NameWeapon("Gun"))
-					getgenv().SeaEventDSFarmTick = tick()
-					SpamGunDragonStorm(b.HumanoidRootPart)
-					if t:DistanceFromCharacter(b.HumanoidRootPart.Position) < 400 then
-						UseSkillGun()
-					end
-				elseif Settings["Use Click M1 Fruit For Sea Event"] then
-					equiptool(NameWeapon("Blox Fruit"))
-					local X = NameWeapon("Blox Fruit")
-					if t.Character:FindFirstChild(X) then
-						getgenv().UseFruitM1(b)
-					end
-				else
-					if not t.Character:FindFirstChildOfClass("Tool") then
-						UsedualFlock()
-					end
-					ClickM1(b, true)
-					local hrp = b:FindFirstChild("HumanoidRootPart")
-					if hrp and t:DistanceFromCharacter(hrp.Position) < 400 then
-						AutoUseSkillSeabeast()
-					end
-				end
-			else
-				local X = b.Name == "SeaBeast1" and SeaBeastRoot(b)
-					or b:FindFirstChild("HumanoidRootPart")
-					or b:FindFirstChild("Engine")
-				if X then
-					if b.Name == "SeaBeast1" then
-						getgenv().PathSeaBeast = b
-						getgenv().AimPos = CFrame.new(X.Position.X, 40, X.Position.Z)
-					else
-						getgenv().AimPos = CFrame.new(
-							t.Character.HumanoidRootPart.Position.X,
-							-58,
-							t.Character.HumanoidRootPart.Position.Z
-						)
-					end
-					if Settings["Use Dragonstorm For Sea Event"] then
-						getgenv().SeaEventDSFarmTick = tick()
-						if Settings["Auto Change Dragonstorm With Skull Guitar"] then
-							if not NameWeapon("Gun") or NameWeapon("Gun") ~= "Dragonstorm" then
-								game:GetService("ReplicatedStorage").Remotes.CommF_
-									:InvokeServer(unpack({ [1] = "LoadItem", [2] = "Dragonstorm" }))
-							end
-						end
-						equiptool(NameWeapon("Gun"))
-						SpamGunDragonStorm(X)
-						if t:DistanceFromCharacter(X.Position) < 400 then
-							UseSkillGun()
-						end
-					elseif Settings["Use Click M1 Skull Guitar For Sea Event"] then
-						if Settings["Auto Change Dragonstorm With Skull Guitar"] then
-							if not NameWeapon("Gun") or NameWeapon("Gun") ~= "Skull Guitar" then
-								game:GetService("ReplicatedStorage").Remotes.CommF_
-									:InvokeServer(unpack({ [1] = "LoadItem", [2] = "Skull Guitar" }))
-							end
-						end
-						equiptool(NameWeapon("Gun"))
-						SpamGunSkullGuitar(X)
-						if t:DistanceFromCharacter(X.Position) < 400 then
-							UseSkillGun()
-						end
-					elseif
-						Settings["Auto Change Dragonstorm When Kill Boat"]
-						and (b:FindFirstChild("Health"))
-						and b.Health.Value > 0
-						and (b:FindFirstChild("Engine"))
-					then
-						if not NameWeapon("Gun") or NameWeapon("Gun") ~= "Dragonstorm" then
-							game:GetService("ReplicatedStorage").Remotes.CommF_
-								:InvokeServer(unpack({ [1] = "LoadItem", [2] = "Dragonstorm" }))
-						end
-						equiptool(NameWeapon("Gun"))
-						SpamGunDragonStorm(X)
-						if t:DistanceFromCharacter(X.Position) < 400 then
-							UseSkillGun()
-						end
-					elseif Settings["Use Click M1 Fruit For Sea Event"] then
-						equiptool(NameWeapon("Blox Fruit"))
-						local l = NameWeapon("Blox Fruit")
-						if t.Character:FindFirstChild(l) then
-							if b.Name == "SeaBeast1" then
-								getgenv().UseFruitM1(b)
-							else
-								getgenv().UseFruitM1Boat(X.CFrame * CFrame.new(0, -35, 0))
-							end
-						end
-					else
-						-- khong bat toggle nao van danh Sea Beast bang M1 fruit
-						if b.Name == "SeaBeast1" then
-							equiptool(NameWeapon("Blox Fruit"))
-							getgenv().UseFruitM1(b)
-						end
-						if t:DistanceFromCharacter(X.Position) < 400 then
-							AutoUseSkillSeabeast()
-						end
-					end
-				end
-			end
+			SeaEventAttack(b)
 		until not b
 			or not b.Parent
 			or not Settings["Auto Sea Event"]
@@ -22203,6 +22371,12 @@ FarmingSeaEventSection.CreateToggle(
 	{ Title = "Auto Repair Ur Ship", Desc = nil, Default = Settings["Auto Repair Ur Ship"] or false },
 	function(_)
 		SaveSettings("Auto Repair Ur Ship", _)
+	end
+)
+FarmingSeaEventSection.CreateToggle(
+	{ Title = "Use Nearby Boat", Desc = "Co thuyen gan thi nhay len lai luon, khong can biet owner", Default = Settings["Use Nearby Boat"] or false },
+	function(v)
+		SaveSettings("Use Nearby Boat", v)
 	end
 )
 FarmingSeaEventSection.CreateToggle(
@@ -22830,11 +23004,7 @@ function DestroyIDK()
 							end
 						end
 					else
-						-- khong bat toggle nao van danh Sea Beast bang M1 fruit
-						if s.Name == "SeaBeast1" then
-							equiptool(NameWeapon("Blox Fruit"))
-							getgenv().UseFruitM1(s)
-						end
+						-- khong bat toggle M1 nao: chi spam skill cac weapon da chon
 						if t:DistanceFromCharacter(g.Position) < 400 then
 							AutoUseSkillSeabeast()
 						end
