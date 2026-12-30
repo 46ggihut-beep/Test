@@ -392,6 +392,7 @@ do
 					end
 				end
 			end
+			if getgenv().WaveFollowStop then pcall(getgenv().WaveFollowStop) end
 			local ww = workspace:FindFirstChild("WaterWalk")
 			if ww then ww:Destroy() end
 		end)
@@ -6002,6 +6003,18 @@ local function B(Z, C, J, F, skipBoat)
 	end
 	I()
 	getgenv().noclip = true
+	-- dang farm sea event hoac dang dung sat de nuoc: nhac len 50 roi moi bay
+	-- chi ap dung luc BAT DAU tween va khi dich con xa theo phuong ngang (tranh nhac lien tuc)
+	if
+		not tweening
+		and (getgenv().WaveFollowNear or tick() - (getgenv().__SeaEventAt or 0) < 4)
+		and Vector3.new(C.Position.X - Z.Position.X, 0, C.Position.Z - Z.Position.Z).Magnitude > 100
+		and tick() - (k.LastLift or 0) > 2
+	then
+		k.LastLift = tick()
+		Z.CFrame = Z.CFrame + Vector3.new(0, 50, 0)
+		Z.AssemblyLinearVelocity = Vector3.zero
+	end
 	local function play(speed)
 		return TweenManager.PlayTween(
 			Z,
@@ -8567,7 +8580,7 @@ do
 		end)
 	end
 
-	SettingFarmMainSection.CreateToggle(
+	local auraToggle = SettingFarmMainSection.CreateToggle(
 		{ Title = "Aura Fruit", Desc = "Tu dong M1 fruit vao mob trong 60 studs", Default = Settings["Aura T-rex"] or false },
 		function(I)
 			SaveSettings("Aura T-rex", I)
@@ -8580,6 +8593,18 @@ do
 	)
 	if Settings["Aura T-rex"] then
 		startAuraFruit()
+	end
+	getgenv().EnsureAuraFruit = function()
+		if Settings["Aura T-rex"] then
+			return
+		end
+		if auraToggle and auraToggle.SetStage then
+			pcall(auraToggle.SetStage, true)
+		end
+		if not Settings["Aura T-rex"] then
+			SaveSettings("Aura T-rex", true)
+			startAuraFruit()
+		end
 	end
 end
 
@@ -18408,10 +18433,20 @@ function TeleportSeaEvents(V)
 	if not V then
 		return
 	end
+	getgenv().__SeaEventAt = tick()
 	local fruitY = Settings["Use Click M1 Fruit For Sea Event"] or TRexAuraOn()
 	if V:FindFirstChild("Engine") and (V:FindFirstChild("Health")) and V.Health.Value > 0 then
 		local y = fruitY and 10 or -15
-		toTarget(V.Engine.CFrame * CFrame.new(0, y, 0))
+		-- FishBoat danh bang M1 fruit: dung thap hon (chinh so nay neu can)
+		if
+			IsFishBoat(V)
+			and Settings["Use Click M1 Fruit For Sea Event"]
+			and not Settings["Use Dragonstorm For Sea Event"]
+			and not Settings["Use Click M1 Skull Guitar For Sea Event"]
+		then
+			y = -50
+		end
+		toTarget(V.Engine.CFrame * CFrame.new(0, y, -50))
 		return
 	end
 	local root = V.Name == "SeaBeast1" and SeaBeastRoot(V)
@@ -18539,7 +18574,7 @@ function AutoQuestDojo()
 		local y, P = DetectQuestSeaDragon(), checkboat()
 		if not y then
 			if not P then
-				local Y = CFrame.new(-16204.0810546875, 9.0863618850708, 479.2259521484375)
+				local Y = CFrame.new(-16192, 12, 1743)
 				if (Y.Position - t.Character.HumanoidRootPart.Position).Magnitude > 8 then
 					toTarget(Y)
 				else
@@ -18637,7 +18672,7 @@ function AutoQuestDojo()
 		else
 			local y = checkboat()
 			if not y then
-				local P = CFrame.new(-16204.0810546875, 9.0863618850708, 479.2259521484375)
+				local P = CFrame.new(-16192, 12, 1743)
 				if (P.Position - t.Character.HumanoidRootPart.Position).Magnitude > 8 then
 					toTarget(P)
 				else
@@ -18668,7 +18703,7 @@ function AutoQuestDojo()
 		local y, P = CheckNameBoss("Terrorshark"), checkboat()
 		if not y then
 			if not P then
-				local Y = CFrame.new(-16204.0810546875, 9.0863618850708, 479.2259521484375)
+				local Y = CFrame.new(-16192, 12, 1743)
 				if (Y.Position - t.Character.HumanoidRootPart.Position).Magnitude > 8 then
 					toTarget(Y)
 				else
@@ -20723,7 +20758,7 @@ SettingSeaEventSection.CreateToggle(
 		SaveSettings("Tween Until Have Sea Event", l)
 	end
 )
-TopiSeaLimit = { Center = Vector3.new(-16204.08, 0, 479.23) }
+TopiSeaLimit = { Center = Vector3.new(-16192, 0, 1743) }
 TopiSeaLimit.Radius = (Vector3.new(-20548, 0, 62939) - TopiSeaLimit.Center).Magnitude
 function TopiSeaLimit.Check(returning)
 	local char = game:GetService("Players").LocalPlayer.Character
@@ -20837,7 +20872,8 @@ local function C()
 	end)
 	return J and F / 1000 or 0.1
 end
-local TIKI_POS = Vector3.new(-16204.08, 9.09, 479.23)
+local TIKI_POS = Vector3.new(-16192, 12, 1743)
+local TIKI_EXIT = Vector3.new(-16022, -1, 1965)
 local TIKI_AVOID_R = 3000
 local TIKI_LIFT_Y = 1000
 local function BoatHasPassenger(seat)
@@ -20934,6 +20970,7 @@ function manageTween(J, F, q, c, lvl)
 	local D = { PlaybackState = Enum.PlaybackState.Playing, Target = F, TweenKey = c, LastRequest = tick() }
 	local created = tick()
 	local finished, paused = false, false
+	local exiting = false
 	local function finish(state)
 		if finished then
 			return
@@ -20980,7 +21017,7 @@ function manageTween(J, F, q, c, lvl)
 	params.IgnoreWater = true
 	params.RespectCanCollide = true
 
-	local RAYS = 350
+	local RAYS = 144
 	local RANGE = 400
 	local SCAN_MIN_Y, SCAN_MAX_Y, SCAN_STEP = 0, 100, 10
 	local CELL = 20
@@ -21032,7 +21069,7 @@ function manageTween(J, F, q, c, lvl)
 	local function waterHeight()
 		local p = RaycastParams.new()
 		p.FilterType = Enum.RaycastFilterType.Exclude
-		local ignore = { boat, t.Character }
+		local ignore = { boat, t.Character, workspace:FindFirstChild("WaterWalk") }
 		for _ = 1, 5 do
 			p.FilterDescendantsInstances = ignore
 			local hit = workspace:Raycast(J.Position + Vector3.new(0, 5, 0), Vector3.new(0, -100, 0), p)
@@ -21104,7 +21141,7 @@ function manageTween(J, F, q, c, lvl)
 	end
 
 	local function scan(waterY, halfWidth)
-		local ignore = { boat, t.Character }
+		local ignore = { boat, t.Character, workspace:FindFirstChild("WaterWalk") }
 		for _, name in ipairs({ "Enemies", "Characters", "SeaBeasts" }) do
 			local f = workspace:FindFirstChild(name)
 			if f then
@@ -21393,9 +21430,15 @@ function manageTween(J, F, q, c, lvl)
 				else
 					straightFrom = nil
 					-- con o gan cho mua thuyen: lai THANG toi diem thoat, khong ne dao
-					local leaving = game.PlaceId == getgenv().CheckPlaceId
-						and J.Position.X < -15612
-						and flatDist(J.Position, TIKI_POS) < 2000
+					-- chi bat dau ra ben khi thuyen cach cho mua <= 50; da bat dau thi di het toi diem ra
+					if flatDist(J.Position, TIKI_POS) <= 50 then
+						exiting = true
+					end
+					if J.Position.Z >= TIKI_EXIT.Z or flatDist(J.Position, TIKI_EXIT) <= 40 then
+						exiting = false
+					end
+					local leaving = exiting
+						and game.PlaceId == getgenv().CheckPlaceId
 						and flatDist(F.Position, TIKI_POS) > 2000
 					local front, clear, path
 					if leaving then
@@ -21403,7 +21446,7 @@ function manageTween(J, F, q, c, lvl)
 							clearDraw() -- xoa tia cu mot lan
 						end
 						front, clear = RANGE, { front = RANGE, rear = RANGE, left = RANGE, right = RANGE }
-						path = { boatCenter(), Vector3.new(-15552, J.Position.Y, 474) }
+						path = { boatCenter(), Vector3.new(TIKI_EXIT.X, J.Position.Y, TIKI_EXIT.Z) }
 					else
 						front, clear = scan(waterY, halfWidth)
 						path = planPath(F.Position)
@@ -21623,7 +21666,7 @@ function BuyBoatAndTeleBoat(P)
 	getgenv().__SeaBoat = Y or nil
 	if not Y or Y and t:DistanceFromCharacter(Y.VehicleSeat.Position) >= 4000 then
 		local H = CFrame.new(-13.488054275512695, 10.311711311340332, 2927.692)
-		H = (function() if game.PlaceId == getgenv().CheckPlaceId then return (CFrame.new(-16204.0810546875, 9.0863618850708, 479.2259521484375)) else return H end end)()
+		H = (function() if game.PlaceId == getgenv().CheckPlaceId then return (CFrame.new(-16192, 12, 1743)) else return H end end)()
 		if (H.Position - t.Character.HumanoidRootPart.Position).Magnitude > 8 then
 			if
 				(H.Position - t.Character.HumanoidRootPart.Position).Magnitude > 1000
@@ -22177,6 +22220,21 @@ function SeaEventAttack(b)
 	else
 		getgenv().AimPos = X.CFrame
 	end
+	-- bat M1 fruit: fruit chi danh sea beast + thuyen; mob khac dung weapon da chon + aura fruit
+	if
+		not isBeast
+		and not isBoat
+		and Settings["Use Click M1 Fruit For Sea Event"]
+		and not Settings["Use Dragonstorm For Sea Event"]
+		and not Settings["Use Click M1 Skull Guitar For Sea Event"]
+	then
+		if getgenv().EnsureAuraFruit then
+			getgenv().EnsureAuraFruit()
+		end
+		UsedualFlock()
+		ClickM1(b, true)
+		return
+	end
 	if isBeast or isBoat or b.Name == "Terrorshark" then
 		local only
 		if useM1 then
@@ -22218,6 +22276,7 @@ function AutoSeabeast()
 	if not StackFarmOther then
 		return
 	end
+	getgenv().__SeaEventAt = tick()
 	local b = false
 	for X, l in next, SafeMultiSelect("Select Sea Events"), nil do
 		if l then
@@ -22380,7 +22439,7 @@ ToggleFindMirage = FarmingSeaEventSection.CreateToggle(
 						getgenv().RespawnMirage = true
 						local P = checkboat()
 						if not P or P and t:DistanceFromCharacter(P.VehicleSeat.Position) >= 4000 then
-							local Y = CFrame.new(-16204.0810546875, 9.0863618850708, 479.2259521484375)
+							local Y = CFrame.new(-16192, 12, 1743)
 							if (Y.Position - t.Character.HumanoidRootPart.Position).Magnitude > 8 then
 								if (Y.Position - t.Character.HumanoidRootPart.Position).Magnitude > 1000 then
 									if game:GetService("Players").LocalPlayer.Data.LastSpawnPoint.Value == "Tiki" then
@@ -22546,7 +22605,7 @@ function AutoSpawnKitsune()
 	end
 	if not P then
 		local Y = CFrame.new(-13.488054275512695, 10.311711311340332, 2927.692)
-		Y = (function() if game.PlaceId == getgenv().CheckPlaceId then return (CFrame.new(-16204.0810546875, 9.0863618850708, 479.2259521484375)) else return Y end end)()
+		Y = (function() if game.PlaceId == getgenv().CheckPlaceId then return (CFrame.new(-16192, 12, 1743)) else return Y end end)()
 		if (Y.Position - t.Character.HumanoidRootPart.Position).Magnitude > 8 then
 			toTarget(Y)
 		else
@@ -22768,7 +22827,7 @@ function AutoFindLeviathan()
 		getgenv().RespawnLeviathan = true
 		local I = checkboat()
 		if not I and Settings["Auto Buy Boat Beast Hunter"] then
-			local y = CFrame.new(-16204.0810546875, 9.0863618850708, 479.2259521484375)
+			local y = CFrame.new(-16192, 12, 1743)
 			if (y.Position - t.Character.HumanoidRootPart.Position).Magnitude > 8 then
 				if (y.Position - t.Character.HumanoidRootPart.Position).Magnitude > 1000 then
 					if game:GetService("Players").LocalPlayer.Data.LastSpawnPoint.Value == "Tiki" then
@@ -22886,19 +22945,27 @@ function DestroyIDK()
 						if t:DistanceFromCharacter(s.HumanoidRootPart.Position) < 400 then
 							UseSkillGun()
 						end
-					elseif Settings["Use Click M1 Fruit For Sea Event"] then
+					elseif
+						Settings["Use Click M1 Fruit For Sea Event"]
+						and (s:FindFirstChild("Engine") or s.Name == "SeaBeast1" or s.Parent == workspace:FindFirstChild("SeaBeasts"))
+					then
 						equiptool(NameWeapon("Blox Fruit"))
 						local g = NameWeapon("Blox Fruit")
 						if t.Character:FindFirstChild(g) then
 							getgenv().UseFruitM1(s)
 						end
 					else
-						if not t.Character:FindFirstChildOfClass("Tool") then
+						local fruitMode = Settings["Use Click M1 Fruit For Sea Event"]
+						if fruitMode and getgenv().EnsureAuraFruit then
+							getgenv().EnsureAuraFruit()
+						end
+						if fruitMode or not t.Character:FindFirstChildOfClass("Tool") then
 							UsedualFlock()
 						end
 						ClickM1(s, true)
 						local hrp = s:FindFirstChild("HumanoidRootPart")
-						if hrp and t:DistanceFromCharacter(hrp.Position) < 400 then
+						-- bat M1 fruit thi khong spam skill (se doi sang cam fruit)
+						if not fruitMode and hrp and t:DistanceFromCharacter(hrp.Position) < 400 then
 							AutoUseSkillSeabeast()
 						end
 					end
@@ -24143,7 +24210,7 @@ function AutoUpgradeRaceDraco()
 			local b, X = CheckNameBoss("Terrorshark"), checkboat()
 			if not b then
 				if not X then
-					local g = CFrame.new(-16204.0810546875, 9.0863618850708, 479.2259521484375)
+					local g = CFrame.new(-16192, 12, 1743)
 					if (g.Position - t.Character.HumanoidRootPart.Position).Magnitude > 8 then
 						toTarget(g)
 					else
@@ -24797,7 +24864,7 @@ function FullyDraco()
 					then
 						local g = checkboat()
 						if not g or g and t:DistanceFromCharacter(g.VehicleSeat.Position) >= 4000 then
-							local R = CFrame.new(-16204.0810546875, 9.0863618850708, 479.2259521484375)
+							local R = CFrame.new(-16192, 12, 1743)
 							if (R.Position - t.Character.HumanoidRootPart.Position).Magnitude > 8 then
 								if (R.Position - t.Character.HumanoidRootPart.Position).Magnitude > 1000 then
 									if
@@ -29196,7 +29263,7 @@ function AutoFindPrehistoric()
 		getgenv().RespawnVolcano = true
 		local g = checkboat()
 		if not g or g and t:DistanceFromCharacter(g.VehicleSeat.Position) >= 4000 then
-			local f = CFrame.new(-16204.0810546875, 9.0863618850708, 479.2259521484375)
+			local f = CFrame.new(-16192, 12, 1743)
 			if (f.Position - t.Character.HumanoidRootPart.Position).Magnitude > 8 then
 				if (f.Position - t.Character.HumanoidRootPart.Position).Magnitude > 1000 then
 					if game:GetService("Players").LocalPlayer.Data.LastSpawnPoint.Value == "Tiki" then
@@ -29696,7 +29763,7 @@ function FullyEventVolcano()
 			then
 				local g = checkboat()
 				if not g or g and t:DistanceFromCharacter(g.VehicleSeat.Position) >= 4000 then
-					local f = CFrame.new(-16204.0810546875, 9.0863618850708, 479.2259521484375)
+					local f = CFrame.new(-16192, 12, 1743)
 					if (f.Position - t.Character.HumanoidRootPart.Position).Magnitude > 8 then
 						if (f.Position - t.Character.HumanoidRootPart.Position).Magnitude > 1000 then
 							if
@@ -30431,48 +30498,103 @@ MISCPVPSection.CreateToggle(
 		SaveSettings("Change WalkSpeed", b)
 	end
 )
-MISCPVPSection.CreateToggle(
-	{ Title = "Walk On Water", Desc = nil, Default = Settings["Walk On Water "] or true },
-	function(b)
-		if b then
-			if not game.Workspace:FindFirstChild("WaterWalk") then
-				platform = Instance.new("Part")
-				platform.Name = "WaterWalk"
-				platform.Size = Vector3.new(1 / 0, 1, 1 / 0)
-				platform.Transparency = 1
-				platform.Anchored = true
-				platform.Parent = game.workspace
-			end
-			spawn(function()
-				while Settings["Walk On Water "] and (task.wait()) do
-					pcall(function()
-						if t.Character.Humanoid.Sit then
-							platform.CanCollide = false
-							return
-						end
-						if
-							(Vector3.new(
-								0,
-								game.Players.LocalPlayer.Character:FindFirstChild("HumanoidRootPart").Position.Y,
-								0
-							) - Vector3.new(0, -60, 0)).Magnitude > 60
-						then
-							platform.CanCollide = false
-							return
-						end
-						platform.CanCollide = true
-						platform.Position = Vector3.new(
-							game:GetService("Players").LocalPlayer.Character.HumanoidRootPart.Position.X,
-							game:GetService("Players").LocalPlayer.Character.HumanoidRootPart.Position.Y * 0 - 5,
-							game:GetService("Players").LocalPlayer.Character.HumanoidRootPart.Position.Z
-						)
-					end)
-				end
-			end)
+-- WaveFollow: di sat theo song = muc nuoc goc + SeaWaves.getHeight cua game
+do
+	local MARGIN = 1.5 -- tam do cao hon mat song bao nhieu stud
+	local SPREAD = 4 -- lay dinh cao nhat quanh nguoi
+	local OFFSETS = {
+		Vector3.zero,
+		Vector3.new(SPREAD, 0, 0), Vector3.new(-SPREAD, 0, 0),
+		Vector3.new(0, 0, SPREAD), Vector3.new(0, 0, -SPREAD),
+	}
+	local function stop()
+		if getgenv().WaveFollowStop then
+			getgenv().WaveFollowStop()
 		end
-		SaveSettings("Walk On Water ", b)
 	end
-)
+	local function start()
+		stop()
+		local RS = game:GetService("ReplicatedStorage")
+		local ok, Water, SeaWaves, getWater = pcall(function()
+			return require(RS.Modules.World.Water),
+				require(RS.Modules.World.SeaWaves),
+				require(RS.Util.GetWaterHeightAtLocation).getWaterHeightAtLocation
+		end)
+		if not ok then
+			warn("[WaveFollow]", Water)
+			return
+		end
+
+		local function surface(pos)
+			local now = workspace:GetServerTimeNow()
+			local base = getWater(pos) or Water.SEA_LEVEL
+			local wave = -math.huge
+			for _, o in ipairs(OFFSETS) do
+				wave = math.max(wave, SeaWaves.getHeight(pos.X + o.X, pos.Z + o.Z, now))
+			end
+			return base + wave
+		end
+
+		local pad = Instance.new("Part")
+		pad.Name = "WaterWalk" -- lidar thuyen bo qua part co chu "Water"
+		pad.Size = Vector3.new(14, 1, 14)
+		pad.Anchored, pad.CanCollide, pad.CanQuery, pad.CanTouch = true, false, false, false
+		pad.Transparency = 1 -- tang hinh
+		pad.CastShadow = false
+		pad.Parent = workspace
+
+		local conn = game:GetService("RunService").Stepped:Connect(function()
+			local char = t.Character
+			local hrp = char and char:FindFirstChild("HumanoidRootPart")
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if not hrp or not hum or hum.SeatPart or hum.Health <= 0 then
+				pad.CanCollide = false
+				getgenv().WaveFollowNear = false
+				return
+			end
+
+			local good, y = pcall(surface, hrp.Position)
+			if not good then
+				pad.CanCollide = false
+				getgenv().WaveFollowNear = false
+				return
+			end
+
+			local top = y + MARGIN
+			local gap = hrp.Position.Y - (hum.HipHeight + hrp.Size.Y / 2) - top
+			local active = gap > -12
+			getgenv().WaveFollowNear = active and gap < 10
+
+			pad.CanCollide = active
+			pad.Position = Vector3.new(hrp.Position.X, top - 0.5, hrp.Position.Z)
+
+			if active and gap < 0 then
+				hrp.CFrame += Vector3.new(0, -gap, 0)
+				local v = hrp.AssemblyLinearVelocity
+				hrp.AssemblyLinearVelocity = Vector3.new(v.X, math.max(v.Y, 0), v.Z)
+			end
+		end)
+
+		getgenv().WaveFollowStop = function()
+			getgenv().WaveFollowStop = nil
+			getgenv().WaveFollowNear = false
+			conn:Disconnect()
+			pad:Destroy()
+		end
+	end
+
+	MISCPVPSection.CreateToggle(
+		{ Title = "Walk On Water", Desc = nil, Default = Settings["Walk On Water "] or true },
+		function(b)
+			SaveSettings("Walk On Water ", b)
+			if b then
+				start()
+			else
+				stop()
+			end
+		end
+	)
+end
 TabWebhook = Main.CreatePage({ Page_Name = "Tab Webhook", Page_Title = "Tab Webhook" })
 SectionWebhook = TabWebhook.CreateSection("Webhook")
 SectionWebhook.CreateBox(
