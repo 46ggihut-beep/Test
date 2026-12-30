@@ -28,10 +28,10 @@ function TopiLightTap(pos, range)
 	if tick() - TopiLightAt < 0.04 then
 		return true
 	end
-	local combo = 0
+	local combo = 2
 	TopiLightAt = tick()
 	local offset = pos - root.Position
-	local direction = offset.Magnitude > 0.1 and offset.Unit or Vector3.new(0, 0, 0)
+	local direction = offset.Magnitude > 0.1 and offset.Unit or Vector3.new(0, -1, 0)
 	task.spawn(function()
 		if remote:IsA("RemoteEvent") then
 			pcall(remote.FireServer, remote, "TAP", direction, combo)
@@ -808,13 +808,13 @@ function IsLightFruit()
 	return ok and name == "Light-Light"
 end
 function FruitFarmY()
-	if IsIceLightFruit() then
-		return 10
-	end
-	return 15
+	return 12.5
+end
+function IsLowFarmY()
+	return TRexAuraOn() or Settings["Select Weapon"] == "Blox Fruit"
 end
 function BuddhaFarmY()
-	if Settings["Select Weapon"] == "Blox Fruit" then
+	if IsLowFarmY() then
 		return FruitFarmY()
 	end
 	return 30
@@ -7618,8 +7618,8 @@ getgenv().IceLightAttack = function(target, targetIsPart, range)
 	return true
 end
 do
-local FRUIT_RANGE, FRUIT_DELAY, FRUIT_COMBO = 60, 0.1, 1
-local fruitIndex, fruitLast = 0, 0
+local FRUIT_RANGE, FRUIT_DELAY = 60, 0.15
+local fruitLast = 0
 getgenv().FindFruitRemote = function(container)
 	if not container then
 		return
@@ -7633,105 +7633,35 @@ getgenv().FindFruitRemote = function(container)
 		end
 	end
 end
-getgenv().FruitM1Fire = function(remote, root, aimPos, aimOnly)
+local function nearestMob(origin)
+	local enemies = workspace:FindFirstChild("Enemies")
+	local nearest, best = nil, FRUIT_RANGE
+	for _, mob in ipairs(enemies and enemies:GetChildren() or {}) do
+		local hum = mob:FindFirstChildOfClass("Humanoid")
+		local hrp = mob:FindFirstChild("HumanoidRootPart")
+		if hum and hrp and hum.Health > 0 then
+			local distance = (hrp.Position - origin).Magnitude
+			if distance < best then
+				nearest, best = hrp.Position, distance
+			end
+		end
+	end
+	return nearest
+end
+getgenv().FruitM1Fire = function(remote, root, aimPos)
 	if tick() - fruitLast < FRUIT_DELAY then
 		return true
 	end
-	local directions = {}
-	local enemies = workspace:FindFirstChild("Enemies")
-	if enemies and not aimOnly then
-		for _, mob in ipairs(enemies:GetChildren()) do
-			local hum = mob:FindFirstChildOfClass("Humanoid")
-			local hrp = mob:FindFirstChild("HumanoidRootPart")
-			if hum and hrp and hum.Health > 0 then
-				local offset = hrp.Position - root.Position
-				if offset.Magnitude > 0 and offset.Magnitude <= FRUIT_RANGE then
-					table.insert(directions, offset.Unit)
-				end
-			end
-		end
+	local pos = aimPos or nearestMob(root.Position)
+	if not pos then
+		return false
 	end
-	if #directions == 0 and aimPos and (aimPos - root.Position).Magnitude > 0 then
-		directions[1] = (aimPos - root.Position).Unit
-	end
-	if #directions == 0 then
+	local offset = pos - root.Position
+	if offset.Magnitude < 0.1 then
 		return false
 	end
 	fruitLast = tick()
-	fruitIndex = fruitIndex % #directions + 1
-	remote:FireServer(directions[fruitIndex], FRUIT_COMBO)
-	return true
-end
-local bladeCombo, bladeLast = 0, 0
-local gasTargets, gasScanned, gasIndex = {}, 0, 0
-local specialLast = 0
-local function nextBladeCombo()
-	if tick() - bladeLast > 0.65 then
-		bladeCombo = 0
-	end
-	bladeCombo = bladeCombo >= 5 and 1 or bladeCombo + 1
-	bladeLast = tick()
-	return bladeCombo
-end
-local function mobsInRange(origin, range)
-	local found = {}
-	local enemies = workspace:FindFirstChild("Enemies")
-	for _, mob in ipairs(enemies and enemies:GetChildren() or {}) do
-		local hum = mob:FindFirstChildOfClass("Humanoid")
-		local part = mob:FindFirstChild("HumanoidRootPart") or mob.PrimaryPart
-		if hum and hum.Health > 0 and part and not mob:GetAttribute("IsBoat") then
-			local distance = (part.Position - origin).Magnitude
-			if distance > 0.01 and distance <= range then
-				table.insert(found, { part = part, hum = hum, distance = distance })
-			end
-		end
-	end
-	return found
-end
-getgenv().FruitSpecialM1 = function(tool, root, aimPos)
-	local remote = tool:FindFirstChild("LeftClickRemote")
-	local isGas = tool.Name == "Gas-Gas"
-	if not remote then
-		return false
-	end
-	if tick() - specialLast < (isGas and 0.03 or (aimPos and 0.08 or 0.05)) then
-		return true
-	end
-	specialLast = tick()
-	local origin = root.Position
-	if aimPos then
-		local offset = aimPos - origin
-		local unit = offset.Magnitude < 0.01 and Vector3.new(0.01, -0.8, 0.01) or offset.Unit
-		remote:FireServer(unit, isGas and 1 or nextBladeCombo())
-	elseif isGas then
-		if tick() - gasScanned >= 0.1 then
-			gasScanned = tick()
-			gasTargets = mobsInRange(origin, 100)
-			table.sort(gasTargets, function(a, b)
-				return a.distance < b.distance
-			end)
-			while #gasTargets > 6 do
-				table.remove(gasTargets)
-			end
-		end
-		for _ = 1, #gasTargets do
-			gasIndex = gasIndex % #gasTargets + 1
-			local target = gasTargets[gasIndex]
-			if target.part.Parent and target.hum.Health > 0 then
-				local offset = target.part.Position - origin
-				if offset.Magnitude > 0.01 and offset.Magnitude <= 100 then
-					remote:FireServer(offset.Unit, 1)
-					return true
-				end
-			end
-		end
-		remote:FireServer(Vector3.new(0.01, -500, 0.01), 1, true)
-	else
-		local combo = nextBladeCombo()
-		for _, target in ipairs(mobsInRange(origin, 60)) do
-			remote:FireServer((target.part.Position - origin).Unit, combo)
-		end
-	end
+	remote:FireServer(offset.Unit, 1)
 	return true
 end
 end
@@ -7779,10 +7709,7 @@ local function m(E, l, Q)
 		remote, tool = getgenv().FindFruitRemote(t:FindFirstChildOfClass("Backpack"))
 	end
 	if remote then
-		if tool.Name == "Gas-Gas" or tool.Name == "Blade-Blade" then
-			return getgenv().FruitSpecialM1(tool, root, pos)
-		end
-		return getgenv().FruitM1Fire(remote, root, pos, Q)
+		return getgenv().FruitM1Fire(remote, root, pos)
 	end
 	if not held then
 		return false
@@ -8617,10 +8544,6 @@ do
 			getgenv().IceLightAttack(nil, false, RANGE)
 			return
 		end
-		if tool.Name == "Gas-Gas" or tool.Name == "Blade-Blade" then
-			getgenv().FruitSpecialM1(tool, root)
-			return tool.Name
-		end
 		getgenv().FruitM1Fire(remote, root)
 	end
 
@@ -8633,18 +8556,13 @@ do
 		local myToken = auraToken
 		task.spawn(function()
 			while auraToken == myToken and Settings["Aura T-rex"] do
-				local delay = DELAY
 				if tick() - (getgenv().__FruitFarmAt or 0) >= 0.6 then
 					local ok, result = pcall(fruitAura)
 					if not ok then
 						warn("[FruitAura]", result)
-					elseif result == "Gas-Gas" then
-						delay = 0.03
-					elseif result == "Blade-Blade" then
-						delay = 0.05
 					end
 				end
-				task.wait(delay)
+				task.wait(DELAY)
 			end
 		end)
 	end
@@ -9855,21 +9773,24 @@ getgenv().StackFarm = true
 getgenv().StackFarmOther = true
 StackFarm = getgenv().StackFarm
 StackFarmOther = getgenv().StackFarmOther
+-- Mob song gan nhat trong "Distance Farm Aura", khong co thi tra ve nil
 function DetectMobAura()
-	local V, H = typeof(Settings["Distance Farm Aura"]) ~= "number" and (tonumber(Settings["Distance Farm Aura"]))
-		or Settings["Distance Farm Aura"]
-		or 300
-	for B, C in pairs(game.Workspace.Enemies:GetChildren()) do
-		if IsMobAlive(C) then
-			B = (
-				C.HumanoidRootPart.Position - game:GetService("Players").LocalPlayer.Character.HumanoidRootPart.Position
-			).magnitude
-			if B < V then
-				V, H = B, C.Name
+	local range = tonumber(Settings["Distance Farm Aura"]) or 300
+	local char = game:GetService("Players").LocalPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return nil
+	end
+	local best
+	for _, mob in ipairs(game.Workspace.Enemies:GetChildren()) do
+		if IsMobAlive(mob) then
+			local distance = (mob.HumanoidRootPart.Position - root.Position).Magnitude
+			if distance <= range then
+				range, best = distance, mob
 			end
 		end
 	end
-	return H
+	return best
 end
 getgenv().StackFarm = true
 getgenv().YPosFruit = 10
@@ -10170,6 +10091,35 @@ function BF_HopLegendarySword()
 end
 function FarmMethod()
 	local f, V, H = Settings["Select Method Farm"]
+	-- Aura Farm: chi danh mob trong pham vi, het thi dung cho (khong nhan quest, khong chay di farm level)
+	if f == "Aura Farm" and not Settings["Farm Material"] then
+		local mob = DetectMobAura()
+		if not mob then
+			task.wait(0.2)
+			return
+		end
+		repeat
+			task.wait()
+			sizepart(mob)
+			BringMob(mob)
+			FarmMastery(mob)
+			ClickM1(mob)
+			if
+				game:GetService("Players").LocalPlayer.PlayerGui.TransformationHUD.ImageLabel.Visible
+				and (Settings["Auto Finish Train Quest"] or Settings["Auto Finish Train Draco Quest"])
+			then
+				toTarget(FarmCF(mob.HumanoidRootPart, BuddhaFarmY()))
+			elseif Settings["Select Weapon"] == "Blox Fruit" then
+				toTarget(FarmCF(mob.HumanoidRootPart, FruitFarmY()))
+			else
+				toTarget(FarmCF(mob.HumanoidRootPart, BuddhaFarmY()))
+			end
+		until not IsMobAlive(mob)
+			or not Settings["Start Farm"]
+			or not StackFarm
+			or Settings["Select Method Farm"] ~= "Aura Farm"
+		return
+	end
 	local C, J = 9999, 2
 	if f == "Farm Katakuri" then
 		C, V, H = 2275, y, "CakeQuest2"
@@ -10178,7 +10128,6 @@ function FarmMethod()
 	elseif f == "Farm Tyrant of the Skies" then
 		C, V, H = 2575, Y, "TikiQuest3"
 	else
-		V = ((f == "Aura Farm" and (DetectMobAura())) and { DetectMobAura() } or V)
 	end
 	if Settings["Farm Material"] then
 		V = NameMaterials[Settings["Select Material"]]
@@ -11603,7 +11552,7 @@ task.spawn(function()
 					BananaOwner("Auto Factory")
 					repeat
 						task.wait()
-						toTarget(CoreBoss.HumanoidRootPart.CFrame * CFrame.new(0, 20, 0))
+						toTarget(FarmCF(CoreBoss.HumanoidRootPart, IsLowFarmY() and FruitFarmY() or 20))
 						ClickM1(CoreBoss)
 						UsedualFlock()
 					until not IsMobAlive(CoreBoss) or not Settings["Auto Factory"]
@@ -11617,13 +11566,12 @@ task.spawn(function()
 					StackFarm = false
 					StackFarmOther = false
 					BananaOwner("Auto Pirate Raid")
-					local P = Settings["Select Weapon"] == "Blox Fruit" and FruitFarmY() or BuddhaFarmY()
 					repeat
 						task.wait()
 						UsedualFlock()
 						sizepart(y)
 						ClickM1(y)
-						toTarget(FarmCF(y.HumanoidRootPart, P))
+						toTarget(FarmCF(y.HumanoidRootPart, BuddhaFarmY()))
 					until not IsMobAlive(y) or not Settings["Auto Pirate Raid"]
 				elseif getgenv().DetectRaidCastle then
 					StackFarm = false
@@ -13500,7 +13448,7 @@ StatusHiddenBoss = HiddenEventSection.CreateLabel({ Title = "Title Awakened Boss
 		HiddenDodge.target = nil
 		HiddenDodge.untilTime = 0
 	end
-	GetHiddenFarmCFrame = function(c)local n,L=c.HumanoidRootPart,Settings["Select Weapon"]=="Blox Fruit";local U=HiddenEvent.farmHeight or BuddhaFarmY();return n.CFrame*CFrame.new(L and-7 or 7,(function() if IsHiddenDodging() then return U+(IsHiddenBoss(c)and 40 or 25) else return U end end)(),0);end
+	GetHiddenFarmCFrame = function(c)local n,L=c.HumanoidRootPart,Settings["Select Weapon"]=="Blox Fruit";local U=TRexAuraOn() and FruitFarmY() or HiddenEvent.farmHeight or BuddhaFarmY();return n.CFrame*CFrame.new(L and-7 or 7,(function() if IsHiddenDodging() then return U+(IsHiddenBoss(c)and 40 or 25) else return U end end)(),0);end
 	KillHiddenEnemy = function(fighting)
 		local now = tick()
 		local v6 = IsHiddenBoss(fighting)
@@ -21032,7 +20980,7 @@ function manageTween(J, F, q, c, lvl)
 	params.IgnoreWater = true
 	params.RespectCanCollide = true
 
-	local RAYS = 144
+	local RAYS = 350
 	local RANGE = 400
 	local SCAN_MIN_Y, SCAN_MAX_Y, SCAN_STEP = 0, 100, 10
 	local CELL = 20
