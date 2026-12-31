@@ -10771,7 +10771,7 @@ function CheckFruitplr()
 	end
 	return f
 end
-function TakeFruitInventory(f)
+function TakeFruitInventory(f, filter)
 	local V, Y, H = next, B()
 	local C, J = 1 / 0
 	for F, F in V, Y, H do
@@ -10784,7 +10784,7 @@ function TakeFruitInventory(f)
 						end
 					end
 				end
-			elseif not getgenv().tablefruitausea3[F.Name] then
+			elseif (filter and filter(F.Name)) or (not filter and not getgenv().tablefruitausea3[F.Name]) then
 				return F.Name
 			end
 		end
@@ -19911,7 +19911,7 @@ RaidsSection.CreateDropdown(
 )
 RaidsSection.CreateToggle(
 	{
-		Title = "Get Fruit In Inventory Low Beli",
+		Title = "Use Inventory Fruit For Chip",
 		Desc = nil,
 		Default = Settings["Get Fruit In Inventory Low Beli"] or false,
 	},
@@ -19920,172 +19920,246 @@ RaidsSection.CreateToggle(
 	end
 )
 getgenv().KillRaidEnemy = function()
-	for b, b in ipairs(game.workspace.Enemies:GetChildren()) do
-		if IsMobAlive(b) then
-			b.Humanoid:ChangeState(Enum.HumanoidStateType.Dead)
-		end
-	end
-end
-getgenv().KillRaidEnemyLowhealth = function()
-	for b, b in ipairs(game.workspace.Enemies:GetChildren()) do
-		if IsMobAlive(b) and b.Humanoid.Health / b.Humanoid.MaxHealth < 0.2 then
-			b.Humanoid.Health = 0
-		end
-	end
-end
-function DetectMobRaid()
-	for b, b in ipairs(game.workspace.Enemies:GetChildren()) do
-		if IsMobAlive(b) and t:DistanceFromCharacter(b.HumanoidRootPart.Position) <= 400 then
-			return b
-		end
-	end
-end
-function BringMobNearst(b)
-	if DaBringMob then
-		delay(0.15, function()
-			getgenv().DaBringMob = false
-		end)
-		return
-	end
-	if l and (t.Character.HumanoidRootPart.Position - b.HumanoidRootPart.Position).Magnitude <= 50 then
-		for y, y in pairs(game:GetService("Workspace").Enemies:GetChildren()) do
-			if
-				y ~= b
-				and not y:FindFirstChild("Ignored")
-				and (IsMobAlive(y))
-				and (isnetworkowner2(y.HumanoidRootPart))
-			then
-				if (y.HumanoidRootPart.Position - l.Position).Magnitude <= 350 then
-					sizepart(y)
-					y.HumanoidRootPart.CFrame = l * CFrame.new(0, math.random(0, 2), math.random(0, 2))
-					getgenv().DaBringMob = true
-				end
-			end
-		end
-	end
-end
-function BringMobRaid(b)
-	if not Settings["Bring Mob"] then
-		return
-	end
-	if b and E ~= b then
-		E = b
-		l = b.HumanoidRootPart.CFrame
-		DeleteIgnoredMob()
-	end
-	if DaBringMob then
-		delay(0.1, function()
-			getgenv().DaBringMob = false
-		end)
-		return
-	end
-	local E = {}
-	if not b:FindFirstChild("Ignored") then
-		table.insert(E, b)
-	end
-	for y, y in pairs(game:GetService("Workspace").Enemies:GetChildren()) do
-		if
-			y ~= b
-			and y.Name == b.Name
-			and not y:FindFirstChild("Ignored")
-			and (IsMobAlive(y))
-			and (isnetworkowner2(y.HumanoidRootPart))
-		then
-			if (y.HumanoidRootPart.Position - l.Position).Magnitude <= 200 and #E < 1 then
-				table.insert(E, y)
-			end
-		end
-	end
-	if
-		l
-		and (t.Character.HumanoidRootPart.Position - b.HumanoidRootPart.Position).Magnitude <= 50
-		and (isnetworkowner2(t.Character.HumanoidRootPart))
-	then
-		for b, b in pairs(E) do
-			sizepart(b)
-			b.HumanoidRootPart.CFrame = l * CFrame.new(0, math.random(0, 2), math.random(0, 2))
-			task.spawn(function()
-				local E = b.Humanoid.Health
-				task.wait(3.5)
-				if b.Humanoid.Health == E and not b:FindFirstChild("Ignored") then
-					b.HumanoidRootPart.CFrame = b.WorldPivot
-					Instance.new("IntValue", b).Name = "Ignored"
-					task.wait(0.3)
-				end
-			end)
-			getgenv().DaBringMob = true
-		end
-	end
-end
-function GetLastRaidIsland()
-	local b, E = 0
-	for l, y in ipairs(wOrigin.Locations:GetChildren()) do
-		if string.find(y.Name, "Island ") and t:DistanceFromCharacter(y.Position) < 3000 then
-			l = tonumber((y.Name:gsub("Island ", "")))
-			if b < l then
-				b, E = l, y
-			end
-		end
-	end
-	return E
-end
-function CheckInRaid()
-	for b, b in ipairs(wOrigin.Locations:GetChildren()) do
-		if string.find(b.Name, "Island ") and t:DistanceFromCharacter(b.Position) < 3000 then
-			return true
-		end
-	end
-end
-function CheckAutoRaid()
-	if
-		not getgenv().buychip
-		or game:GetService("Players").LocalPlayer.PlayerGui.Main.TopHUDList.RaidTimer.Visible and (CheckInRaid())
-	then
-		return true
-	end
-end
-getgenv().CheckIsplayingRaid = function()
-	if
-		DetectItemPlr("Special Microchip")
-		or not getgenv().buychip
-		or game:GetService("Players").LocalPlayer.PlayerGui.Main.TopHUDList.RaidTimer.Visible and (CheckInRaid())
-	then
-		return true
-	end
-end
-getgenv().buychip = true
+				for _, child in ipairs(game.workspace.Enemies:GetChildren()) do
+					if IsMobAlive(child) then
+						child.Humanoid:ChangeState(Enum.HumanoidStateType.Dead);
+					end;
+				end;
+			end;
+			getgenv().KillRaidEnemyLowhealth = function()
+				for _, child in ipairs(game.workspace.Enemies:GetChildren()) do
+					if IsMobAlive(child) and child.Humanoid.Health / child.Humanoid.MaxHealth < 0.2 then
+						child.Humanoid.Health = 0;
+					end;
+				end;
+			end;
+			DetectMobRaid = function()
+				for _, child in ipairs(game.workspace.Enemies:GetChildren()) do
+					if IsMobAlive(child) and t:DistanceFromCharacter(child.HumanoidRootPart.Position) <= 400 then
+						return child;
+					end;
+				end;
+			end;
+			BringMobNearst = function(arg)
+				if DaBringMob then
+					delay(0.15, function()
+						getgenv().DaBringMob = false;
+					end);
+					return;
+				end;
+				if l and (t.Character.HumanoidRootPart.Position - arg.HumanoidRootPart.Position).Magnitude <= 50 then
+					for k, child in pairs(game:GetService("Workspace").Enemies:GetChildren()) do
+						if child ~= arg and not (child:FindFirstChild("Ignored")) and IsMobAlive(child)
+							and isnetworkowner2(child.HumanoidRootPart)
+						then
+							k = (child.HumanoidRootPart.Position - l.Position).Magnitude;
+							if k <= 350 then
+								sizepart(child);
+								child.HumanoidRootPart.CFrame = l * CFrame.new(0, math.random(0, 2), math.random(0, 2));
+								getgenv().DaBringMob = true;
+							end;
+						end;
+					end;
+				end;
+			end;
+			BringMobRaid = function(arg)
+				if not Settings["Bring Mob"] then return; end;
+				if arg and E ~= arg then
+					E = arg;
+					l = arg.HumanoidRootPart.CFrame;
+					DeleteIgnoredMob();
+				end;
+				if DaBringMob then
+					delay(0.1, function()
+						getgenv().DaBringMob = false;
+					end);
+					return;
+				end;
+				local tbl20 = {};
+				if not (arg:FindFirstChild("Ignored")) then
+					table.insert(tbl20, arg);
+				end;
+				for k, child in pairs(game:GetService("Workspace").Enemies:GetChildren()) do
+					if child ~= arg and child.Name == arg.Name and not (child:FindFirstChild("Ignored"))
+						and IsMobAlive(child) and isnetworkowner2(child.HumanoidRootPart)
+					then
+						k = (child.HumanoidRootPart.Position - l.Position).Magnitude;
+						if k <= 200 and #tbl20 < 1 then
+							table.insert(tbl20, child);
+						end;
+					end;
+				end;
+				if l and (t.Character.HumanoidRootPart.Position - arg.HumanoidRootPart.Position).Magnitude <= 50
+					and isnetworkowner2(t.Character.HumanoidRootPart)
+				then
+					for k, v33 in pairs(tbl20) do
+						sizepart(v33);
+						v33.HumanoidRootPart.CFrame = l * CFrame.new(0, math.random(0, 2), math.random(0, 2));
+						task.spawn(function()
+							local v34 = v33.Humanoid.Health;
+							task.wait(3.5);
+							if v33.Humanoid.Health == v34 and not (v33:FindFirstChild("Ignored")) then
+								v33.HumanoidRootPart.CFrame = v33.WorldPivot;
+								Instance.new("IntValue", v33).Name = "Ignored";
+								task.wait(0.3);
+							end;
+						end);
+						getgenv().DaBringMob = true;
+					end;
+				end;
+			end;
+			GetLastRaidIsland = function()
+				local n10 = 0;
+				local v33;
+				for _, v34 in ipairs(wOrigin.Locations:GetChildren()) do
+					if string.find(v34.Name, "Island ") and t:DistanceFromCharacter(v34.Position) < 3000 then
+						local v35 = tonumber((v34.Name:gsub("Island ", "")));
+						if n10 < v35 then
+							n10 = v35;
+							v33 = v34;
+						end;
+					end;
+				end;
+				return v33;
+			end;
+			CheckInRaid = function()
+				for _, v33 in ipairs(wOrigin.Locations:GetChildren()) do
+					if string.find(v33.Name, "Island ") and t:DistanceFromCharacter(v33.Position) < 3000 then
+						return true;
+					end;
+				end;
+			end;
 function BuyRaidChip(raid)
 	local CF = game:GetService("ReplicatedStorage").Remotes.CommF_
-	local beli = 0
-	pcall(function()
-		beli = t.Data.Beli.Value
-	end)
-	if beli >= 100000 then
-		if not Settings["Hop Sever Raid"] then
-			pcall(function()
-				local ch = t.Character
-				local hum = ch and ch:FindFirstChildOfClass("Humanoid")
-				if hum then
-					for _, v in ipairs(ch:GetChildren()) do
-						if v:IsA("Tool") and string.find(v.Name, "Fruit") then
-							hum:UnequipTools()
-							break
-						end
+
+	-- Sea 3: phai bay toi cho mua chip truoc, chua toi thi chua lay trai / mua
+	if game.PlaceId == getgenv().CheckPlaceId then
+		local pos = Vector3.new(-5018, 315, -2827)
+		local hrp = t.Character and t.Character:FindFirstChild("HumanoidRootPart")
+		if not hrp then
+			return
+		end
+		if (hrp.Position - pos).Magnitude > 8 then
+			toTarget(CFrame.new(pos))
+			return
+		end
+	end
+
+	-- chi dung trai hang Common / Uncommon (khong ro hang thi bo qua)
+	local function isLowRarity(name)
+		local ok, rarity = pcall(function()
+			return require(game:GetService("ReplicatedStorage").FruitInfo).List[name].Rarity.Name
+		end)
+		return ok and (rarity == "Common" or rarity == "Uncommon")
+	end
+
+	-- tim trai hang thap dang cam (Backpack hoac Character)
+	local function findCheap()
+		for _, box in pairs({ t:FindFirstChild("Backpack"), t.Character }) do
+			for _, v in pairs(box:GetChildren()) do
+				if v:IsA("Tool") and string.sub(v.Name, -6) == " Fruit" then
+					local base = string.sub(v.Name, 1, -7)
+					if isLowRarity(v:GetAttribute("OriginalName") or base .. "-" .. base) then
+						return v
 					end
 				end
-			end)
+			end
 		end
-	elseif Settings["Get Fruit In Inventory Low Beli"] and not CheckFruitplr() and TakeFruitInventory(true) then
-		pcall(function()
-			CF:InvokeServer("LoadFruit", TakeFruitInventory(true))
-		end)
 	end
-	pcall(function()
-		CF:InvokeServer("RaidsNpc", "Check")
-		CF:InvokeServer("RaidsNpc", "Select", raid or "Flame")
+
+	local function buy(payType, fruit)
+		local ok, res = pcall(function()
+			CF:InvokeServer("RaidsNpc", "Check")
+			return CF:InvokeServer("RaidsNpc", "Select", raid or "Flame", payType, fruit)
+		end)
+		print("[Raids] Select " .. payType .. " " .. (fruit and fruit.Name or "") .. " -> " .. tostring(res))
+		wait(1)
+	end
+
+	getgenv().__RaidUsingFruit = true
+	local ok, err = pcall(function()
+		-- 1. da co trai re trong nguoi thi dung luon
+		local fruit = findCheap()
+		if fruit then
+			return buy("Fruit", fruit)
+		end
+
+		-- 2. bat toggle: lay trai tu kho truoc, khong xet Beli
+		if Settings["Get Fruit In Inventory Low Beli"] then
+			local stored = TakeFruitInventory(true, isLowRarity) -- Common / Uncommon
+			if stored then
+				local res = CF:InvokeServer("LoadFruit", stored)
+				print("[Raids] LoadFruit " .. stored .. " -> " .. tostring(res))
+				local start = tick()
+				repeat
+					task.wait(0.1)
+					fruit = findCheap()
+				until fruit or tick() - start > 5
+				if fruit then
+					-- tool vao Backpack truoc, ruot (Handle, EatRemote) toi sau
+					fruit:WaitForChild("Handle", 5)
+					return buy("Fruit", fruit)
+				end
+				warn("[Raids] Khong thay trai trong Backpack sau LoadFruit")
+			else
+				warn("[Raids] Kho khong co trai Common / Uncommon")
+			end
+		end
+
+		-- 3. mua bang Beli
+		local beli = t.Data.Beli.Value
+		if beli >= 100000 then
+			return buy("Beli", nil)
+		end
+		warn("[Raids] Khong co trai va Beli " .. beli .. " < 100k")
 	end)
-	wait(1)
+	getgenv().__RaidUsingFruit = false
+	if not ok then
+		warn("[Raids] " .. tostring(err))
+	end
 end
+			CheckAutoRaid = function()
+				if not getgenv().buychip
+					or game:GetService("Players").LocalPlayer.PlayerGui.Main.TopHUDList.RaidTimer.Visible and CheckInRaid()
+				then
+					return true;
+				end;
+			end;
+			getgenv().CheckIsplayingRaid = function()
+				if DetectItemPlr("Special Microchip") or not getgenv().buychip
+					or game:GetService("Players").LocalPlayer.PlayerGui.Main.TopHUDList.RaidTimer.Visible and CheckInRaid()
+				then
+					return true;
+				end;
+			end;
+			getgenv().buychip = true;
+			task.spawn(function()
+				local n10 = 0;
+				while task.wait(1) do
+					pcall(function()
+						if getgenv().buychip then
+							n10 = 0;
+						elseif not Settings["Auto Raid"] and not Settings["Auto Multi Raid"] then
+							if t.PlayerGui.Main.TopHUDList.RaidTimer.Visible or CheckInRaid() then
+								n10 = 0;
+							else
+								n10 += 1;
+								if n10 >= 15 then
+									getgenv().buychip = true;
+								end;
+							end;
+						elseif DetectItemPlr("Special Microchip") or t.PlayerGui.Main.TopHUDList.RaidTimer.Visible or CheckInRaid()
+						then
+							n10 = 0;
+						else
+							n10 += 1;
+							if n10 >= 15 then
+								getgenv().buychip = true;
+							end;
+						end;
+					end);
+				end;
+			end);
 function IsRaidKillAuraActive()
 	if not Settings["Kill Aura Raid"] then
 		return false
@@ -20100,112 +20174,134 @@ function IsRaidKillAuraActive()
 	end)
 	return ok and res or false
 end
-RaidsSection.CreateToggle({ Title = "Auto Raid", Desc = nil, Default = Settings["Auto Raid"] or false }, function(b)
-	if b then
-		spawn(function()
-			while Settings["Auto Raid"] and (task.wait()) do
-				local E, E = pcall(function()
-					local l = game.PlaceId == getgenv().CheckPlaceId2
-						and (game:GetService("Workspace").Map.CircleIsland.RaidSummon2.Button:FindFirstChild("Main"))
-					l = (function() if game.PlaceId == getgenv().CheckPlaceId then return game:GetService("Workspace").Map:FindFirstChild("Boat Castle") and (game:GetService(
-							"Workspace"
-						).Map["Boat Castle"].RaidSummon2.Button
-							:FindFirstChild("Main")) else return l end end)()
-					if not t.PlayerGui.Main.TopHUDList.RaidTimer.Visible and not CheckInRaid() then
-						if getgenv().TickTeleCastle and tick() - getgenv().TickTeleCastle < 5 then
-							return
-						end
-						if not l then
-							if not DetectItemPlr("Special Microchip") then
-								toTarget(CFrame.new(-5500, 314, -2855))
-							else
-								toTarget(CFrame.new(-5500, 314, -2855), false, true)
-							end
-							return
-						end
-					end
-					if DetectItemPlr("Special Microchip") then
-						if getgenv().waitgoraid then
-							wait(5)
-							getgenv().waitgoraid = false
-						end
-						getgenv().buychip = false
-						fireclickdetector(l.ClickDetector)
-						getgenv().TickTeleCastle = tick()
-						if getgenv().Tween then
-							getgenv().Tween:Pause()
-							getgenv().Tween:Cancel()
-						end
-						return
-					end
-					if t.PlayerGui.Main.TopHUDList.RaidTimer.Visible and (CheckInRaid()) then
-						getgenv().waitgoraid = true
-						getgenv().buychip = true
-						l = DetectMobRaid()
-						if l then
-							repeat
-								task.wait()
-								if not getgenv().KillMobRaid and Settings["Kill Aura Only Raid And Volcano"] then
-									getgenv().KillMobRaid = true
-									local y = Settings["Time Delay Kill"] or 5
-									l.Humanoid:ChangeState(Enum.HumanoidStateType.Dead)
-									delay(y, function()
-										getgenv().KillMobRaid = false
-									end)
-								end
-								UsedualFlock()
-								ClickM1(l)
-								sizepart(l)
-								BringMob(l)
-								if Settings["Select Weapon"] == "Blox Fruit" then
-									toTarget(FarmCF(l.HumanoidRootPart, FruitFarmY()))
-								else
-									toTarget(FarmCF(l.HumanoidRootPart, BuddhaFarmY()))
-								end
-							until not IsMobAlive(l) or not Settings["Auto Raid"]
-						else
-							local y = GetLastRaidIsland()
-							if y then
-								if y.Name == "Island 2" and Settings["Select Raid"] == "Phoenix" then
-									toTarget(y.CFrame * CFrame.new(300, 60, 0))
-								else
-									toTarget(y.CFrame * CFrame.new(0, 60, 0))
-								end
-							end
-						end
-						return
-					end
-					if
-						getgenv().buychip
-						and t.Data.Level.Value >= 1100
-						and not t.PlayerGui.Main.TopHUDList.RaidTimer.Visible
-						and not DetectItemPlr("Special Microchip")
-						and not CheckInRaid()
-					then
-						if Settings["Hop Sever Raid"] then
-							l = GetPathFruit()
-							if l then
-								if not ((l.Handle.Position - t.Character.HumanoidRootPart.Position).Magnitude <= 5) then
-									toTarget(l.Handle.CFrame, true)
-								end
-								return
-							elseif not CheckFruitplr() then
-								HopServer()
-								wait(5)
-								return
-							end
-						end
-						BuyRaidChip(Settings["Select Raid"])
-					end
-				end)
-				if E then
-					print(E)
-				end
-			end
-		end)
-	end
-	SaveSettings("Auto Raid", b)
-end)
+PressRaidButton = function(arg)
+				local humanoidRootPart = t.Character and t.Character:FindFirstChild("HumanoidRootPart");
+				local humanoid = t.Character and t.Character:FindFirstChildOfClass("Humanoid");
+				if not humanoidRootPart or not humanoid or humanoid.Health <= 0 then
+					return false;
+				elseif (arg.Position - humanoidRootPart.Position).Magnitude > 12 then
+					toTarget(CFrame.new(arg.Position + Vector3.new(0, 5, 3)), false, true);
+					return false;
+				end;
+				local specialMicrochip = t.Backpack:FindFirstChild("Special Microchip");
+				if specialMicrochip then
+					humanoid:EquipTool(specialMicrochip);
+					task.wait(0.3);
+				end;
+				if not t.Character:FindFirstChild("Special Microchip") then return false; end;
+				fireclickdetector(arg.ClickDetector);
+				return true;
+			end;
+			RaidsSection.CreateToggle({ Title = "Auto Raid", Desc = nil, Default = Settings["Auto Raid"] or false }, function(arg)
+				if arg then
+					spawn(function()
+						while Settings["Auto Raid"] and task.wait() do
+							local ok2, result2 = pcall(function()
+								local main = game.PlaceId == getgenv().CheckPlaceId2 and game:GetService("Workspace").Map:FindFirstChild("CircleIsland") and game:GetService("Workspace").Map.CircleIsland.RaidSummon2.Button:FindFirstChild("Main");
+								if game.PlaceId == getgenv().CheckPlaceId then
+									main = game:GetService("Workspace").Map:FindFirstChild("Boat Castle") and game:GetService("Workspace").Map["Boat Castle"].RaidSummon2.Button:FindFirstChild("Main");
+								end;
+								if not (t.PlayerGui.Main.TopHUDList.RaidTimer.Visible or CheckInRaid()) then
+									if getgenv().TickTeleCastle and tick() - getgenv().TickTeleCastle < 5 then
+										return;
+									elseif not main
+										and (DetectItemPlr("Special Microchip") or not getgenv().buychip or t.Data.Level.Value < 1100)
+									then
+										local cframe = game.PlaceId == getgenv().CheckPlaceId2 and CFrame.new(-5553, 232, -5930) or CFrame.new(-5500, 314, -2855);
+										if DetectItemPlr("Special Microchip") then
+											toTarget(cframe, false, true);
+										else
+											toTarget(cframe);
+										end;
+										return;
+									end;
+								end;
+								if DetectItemPlr("Special Microchip")
+									and not (t.PlayerGui.Main.TopHUDList.RaidTimer.Visible and CheckInRaid())
+								then
+									if getgenv().waitgoraid then
+										wait(5);
+										getgenv().waitgoraid = false;
+									end;
+									getgenv().buychip = false;
+									if PressRaidButton(main) then
+										getgenv().TickTeleCastle = tick();
+										if getgenv().Tween then
+											getgenv().Tween:Pause();
+											getgenv().Tween:Cancel();
+										end;
+									end;
+								elseif t.PlayerGui.Main.TopHUDList.RaidTimer.Visible and CheckInRaid() then
+									getgenv().waitgoraid = true;
+									getgenv().buychip = true;
+									local v33 = DetectMobRaid();
+									if v33 then
+										while true do
+											task.wait();
+											if not getgenv().KillMobRaid and Settings["Kill Aura Only Raid And Volcano"] then
+											getgenv().KillMobRaid = true;
+											v33.Humanoid:ChangeState(Enum.HumanoidStateType.Dead);
+											delay(Settings["Time Delay Kill"] or 5, function() getgenv().KillMobRaid = false; end);
+											end;
+											UsedualFlock();
+											ClickM1(v33);
+											sizepart(v33);
+											BringMobRaid(v33);
+											if Settings["Select Weapon"] == "Blox Fruit" then
+												toTarget(FarmCF(v33.HumanoidRootPart, FruitFarmY()));
+											else
+												toTarget(FarmCF(v33.HumanoidRootPart, BuddhaFarmY()));
+											end;
+											if not IsMobAlive(v33) or not Settings["Auto Raid"] then return; end;
+										end;
+									end;
+									local v34 = GetLastRaidIsland();
+									if v34 then
+										if v34.Name == "Island 2" and Settings["Select Raid"] == "Phoenix" then
+											toTarget(v34.CFrame * CFrame.new(300, 60, 0));
+										else
+											toTarget(v34.CFrame * CFrame.new(0, 60, 0));
+										end;
+									end;
+								elseif getgenv().buychip and t.Data.Level.Value >= 1100
+									and not t.PlayerGui.Main.TopHUDList.RaidTimer.Visible and not DetectItemPlr("Special Microchip")
+									and not CheckInRaid()
+								then
+									if Settings["Hop Sever Raid"] then
+										local v33 = GetPathFruit();
+										if v33 then
+											if not ((v33.Handle.Position - t.Character.HumanoidRootPart.Position).Magnitude <= 5) then
+												toTarget(v33.Handle.CFrame, true);
+											end;
+											return;
+										elseif not CheckFruitplr() then
+											HopServer(nil, function()
+												local v34 = Settings["Auto Raid"];
+												local flag15 = not v34;
+												if not v34 then return flag15; end;
+												local v35 = Settings["Hop Sever Raid"];
+												local flag16 = not v35;
+												if not v35 then
+													return flag16;
+												end;
+												return GetPathFruit() or (CheckFruitplr());
+											end);
+											wait(5);
+											return;
+										end;
+									end;
+									BuyRaidChip(Settings["Select Raid"] or "Flame");
+									wait(1);
+								end;
+							end);
+							if result2 then
+								print(result2);
+							end;
+						end;
+					end);
+				end;
+				SaveSettings("Auto Raid", arg);
+			end);
 RaidsSection.CreateToggle(
 	{ Title = "Kill Aura Raid", Desc = "Island 4-5: kill any mob within 300 studs while farming (needs Auto Raid / Auto Multi Raid)", Default = Settings["Kill Aura Raid"] or false },
 	function(b)
@@ -20235,193 +20331,185 @@ RaidsSection.CreateToggle(
 		end
 	end
 )
-RaidsSection.CreateToggle(
-	{ Title = "Hop Sever Raid", Desc = nil, Default = Settings["Hop Sever Raid"] or false },
-	function(b)
-		if b and not Settings["Auto Raid"] then
-			A.CreateNoti({ Title = "TopiHub", Desc = "Turn On Auto Raid Plz", ShowTime = 5 })
-		end
-		SaveSettings("Hop Sever Raid", b)
-	end
-)
-RaidsSection.CreateToggle(
-	{ Title = "Auto Awake Fruit", Desc = nil, Default = Settings["Auto Awake Fruit"] or false },
-	function(b)
-		SaveSettings("Auto Awake Fruit", b)
-	end
-)
-MultiRaidsSection = DFRaidMain.CreateSection("Multi Raid")
-function DetectNamePlayerMulti()
-	local b = {}
-	for E, E in pairs(game:GetService("Players"):GetChildren()) do
-		if E.Name ~= t.Name then
-			b[E.Name] = false
-		end
-	end
-	return b
-end
-DropdownSelectPlayerMultiRaid = MultiRaidsSection.CreateDropdown(
-	{
-		Title = "Select Player Multi Raid",
-		List = PrepareMultiSelectList(DetectNamePlayerMulti(), Settings["Select Player Multi Raid"]),
-		Search = true,
-		Selected = true,
-		Default = Settings["Select Player Multi Raid"] or nil,
-	},
-	function(b, E)
-		SaveSettings("Select Player Multi Raid", b, E)
-	end
-)
-MultiRaidsSection.CreateButton({ Title = "Refresh Player" }, function()
-	DropdownSelectPlayerMultiRaid:GetNewList(DetectNamePlayerMulti())
-end)
-MultiRaidsSection.CreateToggle(
-	{ Title = "Account Buy Chip", Desc = nil, Default = Settings["Account Buy Chip"] or false },
-	function(b)
-		SaveSettings("Account Buy Chip", b)
-	end
-)
-MultiRaidsSection.CreateToggle(
-	{ Title = "Account Pick Slot Raid", Desc = nil, Default = Settings["Account Pick Slot Raid"] or false },
-	function(b)
-		SaveSettings("Account Pick Slot Raid", b)
-	end
-)
-function DetectSlotRaid(b)
-	local E, l, y = next, b:GetChildren()
-	for b, b in E, l, y do
-		if b:FindFirstChild("Hitbox") and b.Color.BrickColor.Name ~= "Lime green" then
-			return b
-		end
-	end
-end
-function NearSlotRaid(b)
-	local E, l, y = next, b:GetChildren()
-	for b, b in E, l, y do
-		if b:FindFirstChild("Hitbox") then
-			if t:DistanceFromCharacter(b.Hitbox.Position) < 10 then
-				return true
-			end
-		end
-	end
-end
-function DetectMultiStartRaid(b)
-	local E = {}
-	if Settings["Select Player Multi Raid"] then
-		local l, y, P = next, b:GetChildren()
-		for b, b in l, y, P do
-			if b:FindFirstChild("Hitbox") then
-				for l, y in next, Settings["Select Player Multi Raid"], nil do
-					if game.Players[l]:DistanceFromCharacter(b.Hitbox.Position) > 10 then
-						table.insert(E, l)
-					end
-				end
-			end
-		end
-	end
-	if #E == 0 then
-		return true
-	end
-end
-function Multiraid(b)
-	local E = game.PlaceId == getgenv().CheckPlaceId2
-		and (game:GetService("Workspace").Map.CircleIsland.RaidSummon2.Button:FindFirstChild("Main"))
-	E = (function() if game.PlaceId == getgenv().CheckPlaceId then return game:GetService("Workspace").Map:FindFirstChild("Boat Castle")
-			and (game:GetService("Workspace").Map["Boat Castle"].RaidSummon2.Button:FindFirstChild("Main")) else return E end end)()
-	if not t.PlayerGui.Main.TopHUDList.RaidTimer.Visible and not CheckInRaid() then
-		if not E then
-			if not DetectItemPlr("Special Microchip") then
-				toTarget(CFrame.new(-5500, 314, -2855))
+RaidsSection.CreateToggle({ Title = "Hop Sever Raid", Desc = nil, Default = Settings["Hop Sever Raid"] or false }, function(arg)
+				if arg and not Settings["Auto Raid"] then
+					A.CreateNoti({ Title = "TopiHub", Desc = "Turn On Auto Raid Plz", ShowTime = 5 });
+				end;
+				SaveSettings("Hop Sever Raid", arg);
+			end);
+			RaidsSection.CreateToggle({
+				Title = "Auto Awake Fruit",
+				Desc = nil,
+				Default = Settings["Auto Awake Fruit"] or false,
+			}, function(arg)
+				SaveSettings("Auto Awake Fruit", arg);
+			end);
+
+		MultiRaidsSection = DFRaidMain.CreateSection("Multi Raid");
+		DetectNamePlayerMulti = function()
+			local tbl15 = {};
+			for k, child in pairs(game:GetService("Players"):GetChildren()) do
+				if child.Name ~= t.Name then
+					tbl15[child.Name] = false;
+				end;
+			end;
+			return tbl15;
+		end;
+		local v27 = Settings["Select Player Multi Raid"];
+		DropdownSelectPlayerMultiRaid = MultiRaidsSection.CreateDropdown({
+			Title = "Select Player Multi Raid",
+			List = PrepareMultiSelectList(DetectNamePlayerMulti(), v27),
+			Search = true,
+			Selected = true,
+			Default = Settings["Select Player Multi Raid"] or nil,
+		}, function(arg, arg2)
+			SaveSettings("Select Player Multi Raid", arg, arg2);
+		end);
+		MultiRaidsSection.CreateButton({ Title = "Refresh Player" }, function()
+			DropdownSelectPlayerMultiRaid:GetNewList(DetectNamePlayerMulti());
+		end);
+		MultiRaidsSection.CreateToggle({ Title = "Account Buy Chip", Desc = nil, Default = Settings["Account Buy Chip"] or false }, function(arg)
+			SaveSettings("Account Buy Chip", arg);
+		end);
+		MultiRaidsSection.CreateToggle({
+			Title = "Account Pick Slot Raid",
+			Desc = nil,
+			Default = Settings["Account Pick Slot Raid"] or false,
+		}, function(arg)
+			SaveSettings("Account Pick Slot Raid", arg);
+		end);
+		DetectSlotRaid = function(arg)
+			local v29, v30 = arg:GetChildren();
+			for _, v31 in next, v29, v30 do
+				if v31:FindFirstChild("Hitbox") and v31.Color.BrickColor.Name ~= "Lime green" then
+					return v31;
+				end;
+			end;
+		end;
+		NearSlotRaid = function(arg)
+			local v29, v30 = arg:GetChildren();
+			for _, v31 in next, v29, v30 do
+				if v31:FindFirstChild("Hitbox") and t:DistanceFromCharacter(v31.Hitbox.Position) < 10 then
+					return true;
+				end;
+			end;
+		end;
+		DetectMultiStartRaid = function(arg)
+			local tbl15 = Settings["Select Player Multi Raid"] or {};
+			local flag15 = false;
+			local flag16 = false;
+			for k, v29 in next, tbl15, nil do
+				if v29 then
+					local child = game.Players:FindFirstChild(k);
+					flag15 = true;
+					if child then
+						local v30, v31 = arg:GetChildren();
+						local flag17 = false;
+						for _, v32 in next, v30, v31 do
+							if v32:FindFirstChild("Hitbox") and child.Character
+								and child:DistanceFromCharacter(v32.Hitbox.Position) <= 10
+							then
+								flag17 = true;
+							end;
+						end;
+						flag16 = true;
+						if flag17 then continue; end;
+						return false;
+					end;
+				end;
+			end;
+			return flag16 or not flag15;
+		end;
+		Multiraid = function(arg)
+			local main = game.PlaceId == getgenv().CheckPlaceId2 and game:GetService("Workspace").Map:FindFirstChild("CircleIsland") and game:GetService("Workspace").Map.CircleIsland.RaidSummon2.Button:FindFirstChild("Main");
+			main = if game.PlaceId == getgenv().CheckPlaceId then game:GetService("Workspace").Map:FindFirstChild("Boat Castle") and game:GetService("Workspace").Map["Boat Castle"].RaidSummon2.Button:FindFirstChild("Main") else main;
+			if not t.PlayerGui.Main.TopHUDList.RaidTimer.Visible and not (CheckInRaid()) then
+				if Settings["Account Buy Chip"] and getgenv().buychip and t.Data.Level.Value >= 1100
+					and not (DetectItemPlr("Special Microchip")) and os.clock() >= (NextRaidChipTry or 0)
+				then
+					BuyRaidChip(arg or "Flame");
+					wait(1);
+					return;
+				end;
+				if not main then
+					local cframe = game.PlaceId == getgenv().CheckPlaceId2 and CFrame.new(-5553, 232, -5930) or CFrame.new(-5500, 314, -2855);
+					if DetectItemPlr("Special Microchip") then
+						toTarget(cframe, false, true);
+					else
+						toTarget(cframe);
+					end;
+					return;
+				end;
+			end;
+			if Settings["Account Pick Slot Raid"] and not t.PlayerGui.Main.TopHUDList.RaidTimer.Visible and not (CheckInRaid())
+				and not (Settings["Account Buy Chip"] and (DetectItemPlr("Special Microchip") or not getgenv().buychip))
+				and not (NearSlotRaid(main.Parent.Parent))
+			then
+				arg = Random.new():NextNumber(0, 2);
+				task.wait(arg);
+				toTarget(DetectSlotRaid(main.Parent.Parent).Hitbox.CFrame * CFrame.new(0, -2, 0));
+			end;
+			if DetectItemPlr("Special Microchip") and not (t.PlayerGui.Main.TopHUDList.RaidTimer.Visible and CheckInRaid()) then
+				if getgenv().waitgoraid then
+					wait(5);
+					getgenv().waitgoraid = false;
+				end;
+				getgenv().buychip = false;
+				if not Settings["Account Buy Chip"] then return; end;
+				if t:DistanceFromCharacter(main.Position) <= 12 and not (DetectMultiStartRaid(main.Parent.Parent)) then
+					return;
+				end;
+				if not (PressRaidButton(main)) then return; end;
+				task.wait(1);
+				if getgenv().Tween then
+					getgenv().Tween:Pause();
+					getgenv().Tween:Cancel();
+				end;
+				return;
+			end;
+			if not (t.PlayerGui.Main.TopHUDList.RaidTimer.Visible and CheckInRaid()) then
+				return;
+			end;
+			getgenv().waitgoraid = true;
+			getgenv().buychip = true;
+			arg = DetectMobRaid();
+			if arg then
+				repeat
+					task.wait();
+					UsedualFlock();
+					ClickM1(arg);
+					if Settings["Select Weapon"] == "Blox Fruit" then
+						toTarget(FarmCF(arg.HumanoidRootPart, FruitFarmY()));
+					else
+						toTarget(FarmCF(arg.HumanoidRootPart, BuddhaFarmY()));
+					end;
+				until not IsMobAlive(arg) or not Settings["Auto Multi Raid"];
 			else
-				toTarget(CFrame.new(-5500, 314, -2855), false, true)
-			end
-			return
-		end
-	end
-	if Settings["Account Pick Slot Raid"] then
-		if
-			not t.PlayerGui.Main.TopHUDList.RaidTimer.Visible
-			and not CheckInRaid()
-			and not NearSlotRaid(E.Parent.Parent)
-		then
-			local l = Random.new():NextNumber(0, 2)
-			task.wait(l)
-			toTarget(DetectSlotRaid(E.Parent.Parent).Hitbox.CFrame * CFrame.new(0, -2, 0))
-		end
-	end
-	if DetectItemPlr("Special Microchip") then
-		if getgenv().waitgoraid then
-			wait(5)
-			getgenv().waitgoraid = false
-		end
-		getgenv().buychip = false
-		if DetectMultiStartRaid(E.Parent.Parent) and Settings["Account Buy Chip"] then
-			fireclickdetector(E.ClickDetector)
-		end
-		if getgenv().Tween then
-			getgenv().Tween:Pause()
-			getgenv().Tween:Cancel()
-		end
-		return
-	end
-	if t.PlayerGui.Main.TopHUDList.RaidTimer.Visible and (CheckInRaid()) then
-		getgenv().waitgoraid = true
-		getgenv().buychip = true
-		E = DetectMobRaid()
-		if E then
-			repeat
-				task.wait()
-				UsedualFlock()
-				ClickM1(E)
-				sizepart(E)
-				BringMob(E)
-				if Settings["Select Weapon"] == "Blox Fruit" then
-					toTarget(FarmCF(E.HumanoidRootPart, FruitFarmY()))
-				else
-					toTarget(FarmCF(E.HumanoidRootPart, BuddhaFarmY()))
-				end
-			until not IsMobAlive(E) or not Settings["Auto Multi Raid"]
-		else
-			local E = GetLastRaidIsland()
-			if E then
-				if E.Name == "Island 2" and Settings["Select Raid"] == "Phoenix" then
-					toTarget(E.CFrame * CFrame.new(300, 60, 0))
-				else
-					toTarget(E.CFrame * CFrame.new(0, 60, 0))
-				end
-			end
-		end
-		return
-	end
-	if
-		Settings["Account Buy Chip"]
-		and getgenv().buychip
-		and t.Data.Level.Value >= 1100
-		and not t.PlayerGui.Main.TopHUDList.RaidTimer.Visible
-		and not DetectItemPlr("Special Microchip")
-		and not CheckInRaid()
-	then
-		BuyRaidChip(b)
-	end
-end
-MultiRaidsSection.CreateToggle(
-	{ Title = "Auto Multi Raid", Desc = nil, Default = Settings["Auto Multi Raid"] or false },
-	function(b)
-		if b then
-			spawn(function()
-				while Settings["Auto Multi Raid"] and (task.wait(0.1)) do
-					local E, E = pcall(function()
-						Multiraid(Settings["Select Raid"])
-					end)
-					if E then
-						print(E)
-					end
-				end
-			end)
-		end
-		SaveSettings("Auto Multi Raid", b)
-	end
-)
+				local v29 = GetLastRaidIsland();
+				if v29 then
+					if v29.Name == "Island 2" and Settings["Select Raid"] == "Phoenix" then
+						toTarget(v29.CFrame * CFrame.new(300, 60, 0));
+					else
+						toTarget(v29.CFrame * CFrame.new(0, 60, 0));
+					end;
+				end;
+			end;
+		end;
+		MultiRaidsSection.CreateToggle({ Title = "Auto Multi Raid", Desc = nil, Default = Settings["Auto Multi Raid"] or false }, function(arg)
+			if arg then
+				spawn(function()
+					while Settings["Auto Multi Raid"] and task.wait(0.1) do
+						local ok2, result2 = pcall(function()
+							Multiraid(Settings["Select Raid"]);
+						end);
+						if result2 then
+							print(result2);
+						end;
+					end;
+				end);
+			end;
+			SaveSettings("Auto Multi Raid", arg);
+		end);
 local b = require(game:GetService("ReplicatedStorage").Controllers.BannerClient)
 local function E()
 	local l = b.TryGetBannerItemIfActiveAsync()
@@ -20453,6 +20541,9 @@ function DetectCountDF()
 end
 local b = require(game:GetService("ReplicatedStorage").FruitInfo)
 function StoreFruit(E)
+	if getgenv().__RaidUsingFruit then
+		return
+	end
 	for l, y in pairs(E:GetChildren()) do
 		if y:IsA("Tool") and (string.find(y.Name, "Fruit")) and not y:FindFirstChild("Ignored") then
 			l = string.gsub(y.Name, " Fruit", "")
